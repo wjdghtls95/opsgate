@@ -1,0 +1,81 @@
+import { Body, Controller, Get, Inject, Patch, Post, Req, Res } from "@nestjs/common";
+import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import type { Request, Response } from "express";
+import { ChangePasswordInputSchema, LoginInputSchema } from "@opsgate/shared";
+import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from "../../common/constants/auth.constants.js";
+import { Roles } from "../../common/decorators/roles.decorator.js";
+import type { AuthenticatedRequest } from "../../common/types/http.types.js";
+import { parseCookies } from "../../common/utils/cookie.util.js";
+import { parseOrThrow } from "../../common/utils/validation.util.js";
+import { ConfigService } from "../../config/config.service.js";
+import { AuthService } from "./auth.service.js";
+
+@ApiTags("Auth & RBAC")
+@Controller("api/auth")
+export class AuthController {
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+  ) {}
+
+  @Post("login")
+  @ApiOperation({ summary: "이메일/비밀번호 로그인 (HttpOnly 세션 쿠키 발급, 브루트포스 방어)" })
+  login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const input = parseOrThrow(LoginInputSchema, body, {
+      layer: "controller:auth",
+      publicMessage: "이메일과 비밀번호 형식을 확인해 주세요",
+    });
+
+    const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+    const { user, rawToken } = this.auth.login(input.email, input.password, clientIp);
+
+    res.cookie(SESSION_COOKIE_NAME, rawToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: this.config.value.nodeEnv === "production",
+      path: "/",
+      maxAge: SESSION_TTL_MS,
+    });
+
+    return { user };
+  }
+
+  @Post("logout")
+  @ApiOperation({ summary: "현재 세션 로그아웃 및 쿠키 삭제" })
+  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const cookies = parseCookies(req.headers.cookie);
+
+    this.auth.logout(cookies[SESSION_COOKIE_NAME]);
+    res.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+
+    return { ok: true };
+  }
+
+  @Get("me")
+  @Roles("owner", "approver", "viewer")
+  @ApiOperation({ summary: "현재 로그인된 사용자와 권한 조회" })
+  me(@Req() req: AuthenticatedRequest) {
+    return { user: req.user };
+  }
+
+  @Patch("password")
+  @Roles("owner")
+  @ApiOperation({ summary: "최고 관리자(owner) 본인 비밀번호 변경 및 타 세션 무효화 (owner 전용)" })
+  changeOwnPassword(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const input = parseOrThrow(ChangePasswordInputSchema, body, {
+      layer: "controller:auth",
+      publicMessage: "현재 비밀번호와 새 비밀번호(최소 10자)를 확인해 주세요",
+    });
+
+    const cookies = parseCookies(req.headers.cookie);
+
+    this.auth.changeOwnPassword(
+      req.user!.id,
+      input.currentPassword,
+      input.newPassword,
+      cookies[SESSION_COOKIE_NAME],
+    );
+
+    return { ok: true };
+  }
+}

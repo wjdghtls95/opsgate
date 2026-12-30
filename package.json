@@ -1,0 +1,25 @@
+{
+  "name": "opsgate",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open-source self-hosted multi-agent ops & dev automation engine (NestJS + React + SQLite)",
+  "scripts": {
+    "prepare": "node scripts/setup-hooks.mjs",
+    "dev": "pnpm --parallel --filter @opsgate/server --filter @opsgate/admin dev",
+    "dev:server": "pnpm --filter @opsgate/server dev",
+    "dev:admin": "pnpm --filter @opsgate/admin dev",
+    "build": "pnpm --filter @opsgate/shared build && pnpm --filter @opsgate/server build && pnpm --filter @opsgate/admin build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm --filter @opsgate/server test",
+    "test:unit": "pnpm --filter @opsgate/server test:unit",
+    "test:int": "pnpm --filter @opsgate/server test:int",
+    "check:oss": "node scripts/check-oss.mjs",
+    "check:all": "pnpm check:oss && pnpm build && pnpm typecheck && pnpm lint && pnpm test",
+    "metrics:check": "node scripts/metrics.mjs check",
+    "metrics:save": "node scripts/metrics.mjs save"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

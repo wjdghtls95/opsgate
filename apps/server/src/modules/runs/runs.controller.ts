@@ -1,0 +1,74 @@
+import { Body, Controller, Get, Inject, Param, Post, Query, Req } from "@nestjs/common";
+import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApprovalDecisionInputSchema, IncomingThreadInputSchema } from "@opsgate/shared";
+import { Roles } from "../../common/decorators/roles.decorator.js";
+import { AppError } from "../../common/errors/app.error.js";
+import type { AuthenticatedRequest } from "../../common/types/http.types.js";
+import { parseOrThrow } from "../../common/utils/validation.util.js";
+import { RunsRepository } from "../../database/repositories/runs.repository.js";
+import { OpsGateOrchestrator } from "../agents/orchestrator.service.js";
+
+@ApiTags("OpsGate Runs")
+@Controller("api/runs")
+export class RunsController {
+  constructor(
+    @Inject(RunsRepository) private readonly runs: RunsRepository,
+    @Inject(OpsGateOrchestrator) private readonly orchestrator: OpsGateOrchestrator,
+  ) {}
+
+  @Get()
+  @Roles("owner", "approver", "viewer")
+  @ApiOperation({ summary: "멀티 에이전트 실행 히스토리 목록 조회 (projectId 격리 필터 지원)" })
+  listRuns(@Query("projectId") projectId?: string) {
+    return { runs: this.runs.list(projectId?.trim() || undefined) };
+  }
+
+  @Get(":id")
+  @Roles("owner", "approver", "viewer")
+  @ApiOperation({ summary: "단건 실행 상세 및 승인 원장 조회" })
+  getRun(@Param("id") id: string) {
+    const run = this.runs.findById(id);
+
+    if (!run) {
+      throw new AppError({
+        code: "RUN_NOT_FOUND",
+        httpStatus: 404,
+        layer: "controller:runs",
+        internalMessage: `Run not found: ${id}`,
+        runId: id,
+      });
+    }
+
+    return { run };
+  }
+
+  @Post("ingest")
+  @Roles("owner", "approver")
+  @ApiOperation({ summary: "채팅 스레드 수집 및 멀티 에이전트(Triage·Visualizer·Analyst) 실행" })
+  async ingest(@Body() body: unknown) {
+    const input = parseOrThrow(IncomingThreadInputSchema, body, {
+      layer: "controller:runs",
+      publicMessage: "스레드 입력 형식이 올바르지 않습니다",
+    });
+
+    const run = await this.orchestrator.ingestThread(input);
+
+    return { run };
+  }
+
+  @Post(":id/approve")
+  @Roles("owner", "approver")
+  @ApiOperation({ summary: "승인 원장 1클릭 결정(approved/held/rejected) 및 Notion·Jira 등록" })
+  async approve(@Param("id") id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const input = parseOrThrow(ApprovalDecisionInputSchema, body, {
+      layer: "controller:runs",
+      publicMessage: "승인 결정 입력 형식이 올바르지 않습니다",
+      runId: id,
+    });
+
+    const actor = req.user?.email ?? "unknown";
+    const run = await this.orchestrator.decideApproval(id, actor, input);
+
+    return { run };
+  }
+}

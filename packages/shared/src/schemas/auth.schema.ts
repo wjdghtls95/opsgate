@@ -1,0 +1,37 @@
+import { z } from "zod";
+
+export const UserRoleSchema = z.enum(["owner", "approver", "viewer"]);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const LoginInputSchema = z.object({
+  email: z.string().email().max(120),
+  password: z.string().min(1).max(200),
+});
+export type LoginInput = z.infer<typeof LoginInputSchema>;
+
+export const CreateUserInputSchema = z.object({
+  email: z.string().email().max(120),
+  name: z.string().min(1).max(60),
+  password: z.string().min(10).max(200),
+  role: UserRoleSchema,
+});
+export type CreateUserInput = z.infer<typeof CreateUserInputSchema>;
+
+export const UpdateUserRoleInputSchema = z.object({
+  role: UserRoleSchema,
+});
+export type UpdateUserRoleInput = z.infer<typeof UpdateUserRoleInputSchema>;
+
+export const ChangePasswordInputSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(10).max(200),
+});
+export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
+
+export interface UserPublic {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  createdAt: string;
+}

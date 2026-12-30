@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.DS_Store
+docs/decisions/
+docs/project-decisions.md

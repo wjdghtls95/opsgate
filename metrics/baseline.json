@@ -1,0 +1,67 @@
+{
+  "measuredAt": "2026-12-30T12:04:22.833Z",
+  "label": "v0.1 구조화·보안·테스트 리팩토링 기준",
+  "unitTests": 10,
+  "unitMs": 1559,
+  "integrationTests": 7,
+  "integrationMs": 1916,
+  "totalTests": 17,
+  "totalTestMs": 3475,
+  "ossScanMs": 85,
+  "adminBundleKb": 242.4,
+  "apiBenchmarks": [
+    {
+      "id": "health",
+      "label": "GET /api/health",
+      "iterations": 100,
+      "p50Ms": 0.45,
+      "p95Ms": 0.82,
+      "avgMs": 0.5,
+      "rps": 1981.9
+    },
+    {
+      "id": "runs_list",
+      "label": "GET /api/runs (인증+SQLite)",
+      "iterations": 100,
+      "p50Ms": 2.27,
+      "p95Ms": 4.08,
+      "avgMs": 2.42,
+      "rps": 412.6
+    },
+    {
+      "id": "ingest",
+      "label": "POST /api/runs/ingest (에이전트 파이프라인)",
+      "iterations": 30,
+      "p50Ms": 1.67,
+      "p95Ms": 3.59,
+      "avgMs": 2.05,
+      "rps": 487.2
+    },
+    {
+      "id": "approve",
+      "label": "POST /api/runs/:id/approve (승인+발행+Outbox)",
+      "iterations": 20,
+      "p50Ms": 1.23,
+      "p95Ms": 1.79,
+      "avgMs": 1.28,
+      "rps": 778.7
+    }
+  ],
+  "slowestTests": [
+    {
+      "name": "isolates projects, blocks SSRF repo URLs, enforces hash-bound approval, and processes outbox",
+      "durationMs": 45,
+      "status": "passed"
+    },
+    {
+      "name": "defends against brute-force login (429), 300KB DoS (413), malformed JSON (400), SQLi/XSS, and Discord replay",
+      "durationMs": 45,
+      "status": "passed"
+    },
+    {
+      "name": "enforces owner-created accounts, RBAC least privilege, and last-owner protection",
+      "durationMs": 43,
+      "status": "passed"
+    }
+  ]
+}

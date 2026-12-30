@@ -1,0 +1,111 @@
+import type {
+  ApprovalDecision,
+  CreateProjectInput,
+  CreateUserInput,
+  ThreadMessageInput,
+  UserRole,
+} from "@opsgate/shared";
+import { apiJson } from "./api-client";
+import type {
+  AuthUserResponse,
+  ConnectorsResponse,
+  ErrorLogResponse,
+  ErrorLogsListResponse,
+  LogoutResponse,
+  OutboxListResponse,
+  OutboxRetryResponse,
+  ProjectResponse,
+  ProjectsListResponse,
+  RunResponse,
+  RunsListResponse,
+  UsersListResponse,
+} from "./api.types";
+
+export interface IngestAdminThreadPayload {
+  projectId: string;
+  author: string;
+  title: string;
+  messages: ThreadMessageInput[];
+}
+
+export const opsgateApi = {
+  getMe: () => apiJson<AuthUserResponse>("/api/auth/me"),
+
+  login: (email: string, password: string) =>
+    apiJson<AuthUserResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+
+  logout: () => apiJson<LogoutResponse>("/api/auth/logout", { method: "POST" }),
+
+  listProjects: () => apiJson<ProjectsListResponse>("/api/projects"),
+
+  createProject: (input: CreateProjectInput) =>
+    apiJson<ProjectResponse>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listConnectors: () => apiJson<ConnectorsResponse>("/api/connectors"),
+
+  listRuns: (projectId: string) => {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+    return apiJson<RunsListResponse>(`/api/runs${query}`);
+  },
+
+  ingestThread: (payload: IngestAdminThreadPayload) =>
+    apiJson<RunResponse>("/api/runs/ingest", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        source: "admin",
+        channelId: "admin-console",
+        threadId: `thread-${Date.now()}`,
+      }),
+    }),
+
+  decideApproval: (runId: string, decision: ApprovalDecision, expectedHash: string, reason?: string) =>
+    apiJson<RunResponse>(`/api/runs/${runId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason, expectedHash }),
+    }),
+
+  listOutbox: (projectId: string) => {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+    return apiJson<OutboxListResponse>(`/api/outbox${query}`);
+  },
+
+  retryOutbox: (jobId: string) =>
+    apiJson<OutboxRetryResponse>(`/api/outbox/${jobId}/retry`, { method: "POST" }),
+
+  listErrorLogs: () => apiJson<ErrorLogsListResponse>("/api/errors"),
+
+  resolveErrorLog: (errorLogId: string) =>
+    apiJson<ErrorLogResponse>(`/api/errors/${errorLogId}/resolve`, { method: "POST" }),
+
+  listUsers: () => apiJson<UsersListResponse>("/api/users"),
+
+  createUser: (input: CreateUserInput) =>
+    apiJson<AuthUserResponse>("/api/users", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  updateUserRole: (userId: string, role: UserRole) =>
+    apiJson<AuthUserResponse>(`/api/users/${userId}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+
+  deleteUser: (userId: string) =>
+    apiJson<AuthUserResponse>(`/api/users/${userId}`, {
+      method: "DELETE",
+    }),
+
+  changeOwnPassword: (currentPassword: string, newPassword: string) =>
+    apiJson<LogoutResponse>("/api/auth/password", {
+      method: "PATCH",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+};
