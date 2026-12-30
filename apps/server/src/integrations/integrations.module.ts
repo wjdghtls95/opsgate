@@ -34,7 +34,7 @@ function createLlmProvider(config: OpsGateConfig): LlmProvider {
     return isClaudeCliAvailable(config.claudeCliPath)
       ? new ClaudeCliLlmProvider({
           cliPath: config.claudeCliPath,
-          model: config.anthropicModel,
+          model: config.claudeCliModel,
           timeoutMs: config.claudeCliTimeoutMs,
         })
       : new RuleFallbackLlmProvider();
@@ -106,7 +106,7 @@ function createLlmProvider(config: OpsGateConfig): LlmProvider {
     if (config.nodeEnv !== "test" && isClaudeCliAvailable(config.claudeCliPath)) {
       return new ClaudeCliLlmProvider({
         cliPath: config.claudeCliPath,
-        model: config.anthropicModel,
+        model: config.claudeCliModel,
         timeoutMs: config.claudeCliTimeoutMs,
       });
     }

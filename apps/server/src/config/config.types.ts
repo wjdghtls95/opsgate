@@ -12,6 +12,7 @@ export interface OpsGateConfig {
   anthropicApiKey?: string;
   anthropicModel: string;
   claudeCliPath: string;
+  claudeCliModel: string;
   claudeCliTimeoutMs: number;
   openaiApiKey?: string;
   openaiModel: string;

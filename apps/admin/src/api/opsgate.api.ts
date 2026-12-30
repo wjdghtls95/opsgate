@@ -1,5 +1,6 @@
 import type {
   ApprovalDecision,
+  ConnectorCheckTarget,
   CreateProjectInput,
   CreateUserInput,
   ThreadMessageInput,
@@ -8,6 +9,7 @@ import type {
 import { apiJson } from "./api-client";
 import type {
   AuthUserResponse,
+  ConnectorCheckResponse,
   ConnectorsResponse,
   ErrorLogResponse,
   ErrorLogsListResponse,
@@ -48,6 +50,9 @@ export const opsgateApi = {
     }),
 
   listConnectors: () => apiJson<ConnectorsResponse>("/api/connectors"),
+
+  checkConnector: (target: ConnectorCheckTarget) =>
+    apiJson<ConnectorCheckResponse>(`/api/connectors?target=${encodeURIComponent(target)}`),
 
   listRuns: (projectId: string) => {
     const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";

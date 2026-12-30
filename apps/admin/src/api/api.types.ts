@@ -1,4 +1,5 @@
 import type {
+  ConnectorCheckResult,
   ConnectorStatus,
   ErrorLogRecord,
   OutboxBatchSummary,
@@ -30,6 +31,12 @@ export interface ProjectResponse {
 
 export interface ConnectorsResponse {
   connectors: ConnectorStatus[];
+}
+
+export interface ConnectorCheckResponse {
+  ok: boolean;
+  connectors: ConnectorStatus[];
+  results: ConnectorCheckResult[];
 }
 
 export interface RunsListResponse {

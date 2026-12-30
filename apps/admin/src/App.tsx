@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   ApprovalDecision,
+  ConnectorCheckResult,
+  ConnectorName,
   ConnectorStatus,
   CreateProjectInput,
   CreateUserInput,
@@ -36,6 +38,10 @@ export function App() {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("proj_default");
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
+  const [connectorCheckResults, setConnectorCheckResults] = useState<
+    Partial<Record<ConnectorName, ConnectorCheckResult>>
+  >({});
+  const [checkingConnector, setCheckingConnector] = useState<ConnectorName | null>(null);
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [outbox, setOutbox] = useState<OutboxJob[]>([]);
   const [errors, setErrors] = useState<ErrorLogRecord[]>([]);
@@ -266,6 +272,30 @@ export function App() {
     return Boolean(changed);
   }
 
+  async function handleCheckConnector(target: ConnectorName) {
+    if (!user) {
+      return;
+    }
+
+    setCheckingConnector(target);
+    setError(null);
+
+    try {
+      const response = await opsgateApi.checkConnector(target);
+      setConnectorCheckResults((prev) => {
+        const next = { ...prev };
+        for (const item of response.results) {
+          next[item.name] = item;
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(toErrorMessage(err));
+    } finally {
+      setCheckingConnector(null);
+    }
+  }
+
   if (!authChecked) {
     return (
       <div className="page">
@@ -300,7 +330,13 @@ export function App() {
         onCreateProject={handleCreateProject}
       />
 
-      <ConnectorCards connectors={connectors} />
+      <ConnectorCards
+        connectors={connectors}
+        checkResults={connectorCheckResults}
+        checkingTarget={checkingConnector}
+        canOperate={canOperate}
+        onCheckConnector={handleCheckConnector}
+      />
 
       <nav className="tabs">
         <button className={`tab ${tab === "runs" ? "active" : ""}`} onClick={() => setTab("runs")}>

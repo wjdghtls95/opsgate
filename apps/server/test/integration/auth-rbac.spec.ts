@@ -67,15 +67,34 @@ describe("Integration: Auth & RBAC", () => {
         .expect(201),
     );
 
-    // Viewer: read allowed, mutations & sensitive diagnostics forbidden
+    // Viewer: read allowed (including status-only connectors), live-check & mutations forbidden
     await request(ctx.app.getHttpServer()).get("/api/runs").set("Cookie", viewerCookie).expect(200);
+    await request(ctx.app.getHttpServer()).get("/api/connectors").set("Cookie", viewerCookie).expect(200);
     await request(ctx.app.getHttpServer()).get("/api/errors").set("Cookie", viewerCookie).expect(403);
     await request(ctx.app.getHttpServer()).get("/api/users").set("Cookie", viewerCookie).expect(403);
+    await request(ctx.app.getHttpServer())
+      .get("/api/connectors?target=llm")
+      .set("Cookie", viewerCookie)
+      .expect(403);
     await request(ctx.app.getHttpServer())
       .post("/api/runs/ingest")
       .set("Cookie", viewerCookie)
       .send({ title: "x", messages: [{ author: "a", content: "b" }] })
       .expect(403);
+
+    // Approver: connector live-check allowed, invalid target returns 400
+    await request(ctx.app.getHttpServer())
+      .get("/api/connectors?target=invalid")
+      .set("Cookie", approverCookie)
+      .expect(400);
+
+    const pingRes = await request(ctx.app.getHttpServer())
+      .get("/api/connectors?target=all")
+      .set("Cookie", approverCookie)
+      .expect(200);
+    expect(pingRes.body.ok).toBe(true);
+    expect(pingRes.body.connectors).toHaveLength(4);
+    expect(pingRes.body.results).toHaveLength(4);
 
     // Approver: errors allowed, creating users/projects forbidden
     await request(ctx.app.getHttpServer()).get("/api/errors").set("Cookie", approverCookie).expect(200);

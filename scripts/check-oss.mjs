@@ -20,6 +20,7 @@ const FORBIDDEN_FILENAMES = [/^\.env($|\.(?!example$))/i, /\.sqlite(-wal|-shm)?$
 // Files intentionally containing synthetic test strings for PII/secret masking tests
 const TEST_FIXTURE_ALLOWLIST = new Set([
   "apps/server/test/unit/common/masking.util.spec.ts",
+  "apps/server/test/unit/modules/system/connector-check.service.spec.ts",
   "apps/server/test/integration/runs-workflow.spec.ts",
   "apps/server/test/integration/error-isolation.spec.ts",
   "apps/admin/src/constants/presets.ts",

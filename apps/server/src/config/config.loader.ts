@@ -82,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig 
     anthropicApiKey: cleanEnvValue(env.ANTHROPIC_API_KEY),
     anthropicModel: cleanEnvValue(env.ANTHROPIC_MODEL) ?? "claude-sonnet-4-20250514",
     claudeCliPath: cleanEnvValue(env.CLAUDE_CLI_PATH) ?? "claude",
+    claudeCliModel: cleanEnvValue(env.CLAUDE_CLI_MODEL) ?? "sonnet",
     claudeCliTimeoutMs: Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 30_000,
     openaiApiKey: cleanEnvValue(env.OPENAI_API_KEY),
     openaiModel: cleanEnvValue(env.OPENAI_MODEL) ?? "gpt-4o-mini",
@@ -115,7 +116,7 @@ function resolveLlmConnectorStatus(config: OpsGateConfig): ConnectorStatus {
     return {
       name: "llm",
       mode: available ? "live" : "mock",
-      label: available ? `Claude CLI (Local: ${config.anthropicModel})` : "로컬 규칙 분석기 (Claude CLI 미감지)",
+      label: available ? `Claude CLI (Local: ${config.claudeCliModel})` : "로컬 규칙 분석기 (Claude CLI 미감지)",
       missingKeys: available ? [] : ["CLAUDE_CLI_PATH"],
     };
   }
@@ -156,7 +157,7 @@ function resolveLlmConnectorStatus(config: OpsGateConfig): ConnectorStatus {
     }
 
     if (config.nodeEnv !== "test" && isClaudeCliAvailable(config.claudeCliPath)) {
-      return { name: "llm", mode: "live", label: `Claude CLI (Local: ${config.anthropicModel})`, missingKeys: [] };
+      return { name: "llm", mode: "live", label: `Claude CLI (Local: ${config.claudeCliModel})`, missingKeys: [] };
     }
   }
 
