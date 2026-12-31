@@ -51,6 +51,8 @@ pnpm dev
 
 ## `.env` 플러그인 연동 표
 
+> 서비스별 API 키 발급·권한·연결 단계별 상세 가이드 (LLM · Discord · Notion · Jira · Telegram 로드맵): **[docs/setup-integrations.ko.md](./docs/setup-integrations.ko.md)** ([English](./docs/setup-integrations.md))
+
 연결할 서비스의 키만 `.env`에 넣으면 자동으로 `live` 모드로 전환됩니다:
 
 | 연동 대상 | 환경변수 | 비고 |

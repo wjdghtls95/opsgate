@@ -51,6 +51,8 @@ pnpm dev
 
 ## Pluggable `.env` Configuration
 
+> Step-by-step API key issuance & setup guide (LLM, Discord, Notion, Jira, Telegram roadmap): **[docs/setup-integrations.md](./docs/setup-integrations.md)** ([한국어](./docs/setup-integrations.ko.md))
+
 Only fill in the integrations you want to switch from `mock` to `live`:
 
 | Integration | Environment Variables | Notes |
