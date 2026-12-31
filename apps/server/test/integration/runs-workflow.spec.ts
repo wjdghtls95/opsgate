@@ -289,15 +289,27 @@ describe("Integration: Projects, Runs Workflow & Outbox", () => {
     expect(recovered.body.run.status).toBe("published");
   });
 
-  it("applies per-project Discord channel, Notion DB, and Jira key overrides during publish", async () => {
+  it("applies per-project Discord channel, Notion DB, and Jira key overrides during publish and rejects malformed IDs", async () => {
+    await request(ctx.app.getHttpServer())
+      .post("/api/projects")
+      .set("Cookie", ctx.ownerCookie)
+      .send({ slug: "bad-discord", name: "Bad Discord", discordChannelId: "#pay-ops" })
+      .expect(400);
+
+    await request(ctx.app.getHttpServer())
+      .post("/api/projects")
+      .set("Cookie", ctx.ownerCookie)
+      .send({ slug: "bad-notion", name: "Bad Notion", notionDatabaseId: "not-a-valid-db-id" })
+      .expect(400);
+
     const projectRes = await request(ctx.app.getHttpServer())
       .post("/api/projects")
       .set("Cookie", ctx.ownerCookie)
       .send({
         slug: "billing-ops",
         name: "빌링 운영",
-        discordChannelId: "777666555444",
-        notionDatabaseId: "notion-db-billing",
+        discordChannelId: "1580825540364075081",
+        notionDatabaseId: "44774647e43e8132a273c294c4b9a382",
         jiraProjectKey: "BILL",
       })
       .expect(201);
@@ -325,7 +337,7 @@ describe("Integration: Projects, Runs Workflow & Outbox", () => {
 
     expect(approved.body.run.status).toBe("published");
     expect(approved.body.run.published.jiraKeys[0]).toMatch(/^BILL-/);
-    expect(ctx.docsAdapter.pages.some((page) => page.databaseId === "notion-db-billing")).toBe(true);
+    expect(ctx.docsAdapter.pages.some((page) => page.databaseId === "44774647e43e8132a273c294c4b9a382")).toBe(true);
 
     const outboxRes = await request(ctx.app.getHttpServer())
       .get(`/api/outbox?projectId=${billingProjectId}`)
@@ -338,7 +350,7 @@ describe("Integration: Projects, Runs Workflow & Outbox", () => {
     expect(messengerJobs.length).toBeGreaterThan(0);
     for (const job of messengerJobs) {
       const payload = JSON.parse(job.payloadJson) as { channelId: string };
-      expect(payload.channelId).toBe("777666555444");
+      expect(payload.channelId).toBe("1580825540364075081");
     }
   });
 

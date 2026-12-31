@@ -44,9 +44,9 @@ export class IngestThreadDto {
 
   @ApiPropertyOptional({
     type: String,
-    example: "ops-alerts",
+    example: "demo-channel",
     default: "demo-channel",
-    description: "원본 채널 ID",
+    description: "원본 채널 ID (Discord 연동 시 17~20자리 Snowflake 또는 시뮬레이터용 demo-channel)",
   })
   channelId?: string;
 

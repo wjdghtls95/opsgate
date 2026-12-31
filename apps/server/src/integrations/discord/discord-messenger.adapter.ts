@@ -45,6 +45,42 @@ function buildApprovalActionRow(buttons: ApprovalButtonPayload): DiscordActionRo
   };
 }
 
+const DISCORD_SNOWFLAKE_PATTERN = /^\d{17,20}$/;
+const SIMULATOR_CHANNEL_PLACEHOLDERS = new Set(["admin-console", "demo-channel"]);
+
+function isDiscordSnowflake(value?: string): value is string {
+  return Boolean(value && DISCORD_SNOWFLAKE_PATTERN.test(value.trim()));
+}
+
+function resolveDiscordTargetChannel(msg: MessengerMessage, defaultChannelId?: string): string {
+  const threadId = msg.threadId?.trim();
+  const channelId = msg.channelId?.trim();
+
+  if (isDiscordSnowflake(threadId)) {
+    return threadId;
+  }
+
+  if (isDiscordSnowflake(channelId)) {
+    return channelId;
+  }
+
+  // Allow fallback to defaultChannelId ONLY for empty or admin/demo simulator placeholders.
+  // Never silently reroute an explicitly misconfigured channel ID (e.g. "#pay-ops") to another channel.
+  if (channelId && !SIMULATOR_CHANNEL_PLACEHOLDERS.has(channelId)) {
+    throw new Error(
+      `Invalid Discord channelId '${channelId}': expected a 17-20 digit Snowflake (refusing to silently reroute to default channel)`,
+    );
+  }
+
+  if (isDiscordSnowflake(defaultChannelId)) {
+    return defaultChannelId.trim();
+  }
+
+  throw new Error(
+    "Discord target channelId is required (provide a valid Snowflake channelId or configure DISCORD_DEFAULT_CHANNEL_ID)",
+  );
+}
+
 export class DiscordMessengerAdapter implements MessengerAdapter {
   readonly name = "discord";
   readonly isLive = true;
@@ -55,11 +91,7 @@ export class DiscordMessengerAdapter implements MessengerAdapter {
   ) {}
 
   async sendMessage(msg: MessengerMessage): Promise<SendMessageResult> {
-    const targetChannel = msg.threadId || msg.channelId || this.defaultChannelId;
-
-    if (!targetChannel) {
-      throw new Error("Discord target channelId/threadId is required");
-    }
+    const targetChannel = resolveDiscordTargetChannel(msg, this.defaultChannelId);
 
     const payload: DiscordMessagePayload = {
       content: msg.content.slice(0, 1950),

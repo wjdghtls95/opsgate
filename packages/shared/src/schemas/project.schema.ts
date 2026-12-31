@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
+const NOTION_DB_ID_RE =
+  /^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+const optionalTrimmed = z
+  .string()
+  .transform((v) => v.trim())
+  .optional();
+
 export const CreateProjectInputSchema = z.object({
   slug: z
     .string()
@@ -8,8 +17,14 @@ export const CreateProjectInputSchema = z.object({
     .regex(/^[a-z0-9-]+$/, "영문 소문자, 숫자, 하이픈만 허용됩니다"),
   name: z.string().min(1).max(80),
   description: z.string().max(400).default(""),
-  discordChannelId: z.string().max(80).optional(),
-  notionDatabaseId: z.string().max(80).optional(),
+  discordChannelId: optionalTrimmed.refine(
+    (v) => !v || DISCORD_SNOWFLAKE_RE.test(v),
+    "Discord 채널 ID는 17~20자리 숫자(Snowflake)여야 합니다",
+  ),
+  notionDatabaseId: optionalTrimmed.refine(
+    (v) => !v || NOTION_DB_ID_RE.test(v),
+    "Notion Database ID는 32자리 16진수 또는 UUID 형식이어야 합니다",
+  ),
   jiraProjectKey: z.string().max(30).optional(),
   repoUrl: z.string().max(240).optional(),
 });

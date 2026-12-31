@@ -79,7 +79,7 @@
     <header class="top">
       <div>
         <h1>OpsGate Performance Before → After Report</h1>
-        <div class="sub"><strong>Before:</strong> v0.1 구조화·보안·테스트 리팩토링 기준 (2026-12-30 12:04:22) &nbsp;|&nbsp; <strong>After:</strong> Claude Round-2 PASS + Final Polish A/B (2026-12-31 05:08:27)</div>
+        <div class="sub"><strong>Before:</strong> v0.1 구조화·보안·테스트 리팩토링 기준 (2026-12-30 12:04:22) &nbsp;|&nbsp; <strong>After:</strong> Adapter fixes ready for commit (2026-12-31 07:06:01)</div>
       </div>
       <div class="meta">
         <div>NestJS + Node SQLite + Vitest</div>
@@ -91,26 +91,26 @@
       
         <div class="card">
           <div class="kpi-title">전체 테스트 시간</div>
-          <div class="kpi-val">3833 ms</div>
-          <div><span class="pill bad">+358 (+10.3%)</span> <span class="sub">유닛 23개 + 통합 15개</span></div>
+          <div class="kpi-val">4540 ms</div>
+          <div><span class="pill bad">+1065 (+30.6%)</span> <span class="sub">유닛 25개 + 통합 15개</span></div>
         </div>
       
         <div class="card">
           <div class="kpi-title">핵심 파이프라인 p95</div>
-          <div class="kpi-val">3.23 ms</div>
-          <div><span class="pill good">-0.36 (-10%)</span> <span class="sub">POST /api/runs/ingest</span></div>
+          <div class="kpi-val">3.32 ms</div>
+          <div><span class="pill good">-0.27 (-7.5%)</span> <span class="sub">POST /api/runs/ingest</span></div>
         </div>
       
         <div class="card">
           <div class="kpi-title">헬스체크 처리량 (RPS)</div>
-          <div class="kpi-val">1896.2 req/s</div>
-          <div><span class="pill neutral">-85.7 (-4.3%)</span> <span class="sub">GET /api/health</span></div>
+          <div class="kpi-val">1469.5 req/s</div>
+          <div><span class="pill bad">-512.4 (-25.9%)</span> <span class="sub">GET /api/health</span></div>
         </div>
       
         <div class="card">
           <div class="kpi-title">어드민 번들 크기</div>
           <div class="kpi-val">248 KB</div>
-          <div><span class="pill neutral">+5.6 (+2.3%)</span> <span class="sub">OSS 스캔 125ms</span></div>
+          <div><span class="pill neutral">+5.6 (+2.3%)</span> <span class="sub">OSS 스캔 134ms</span></div>
         </div>
       
     </section>
@@ -122,37 +122,37 @@
         <div class="bar-row">
           <div class="bar-meta">
             <strong>GET /api/health</strong>
-            <span class="pill bad">+0.17 (+20.7%)</span>
+            <span class="pill bad">+1.13 (+137.8%)</span>
           </div>
-          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:10%"></div></div><span class="bar-val">0.82 ms</span></div>
-          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:12%"></div></div><span class="bar-val">0.99 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:19%"></div></div><span class="bar-val">0.82 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:45%"></div></div><span class="bar-val">1.95 ms</span></div>
         </div>
       
         <div class="bar-row">
           <div class="bar-meta">
             <strong>GET /api/runs (인증+SQLite)</strong>
-            <span class="pill good">-0.55 (-13.5%)</span>
+            <span class="pill bad">+0.28 (+6.9%)</span>
           </div>
-          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:48%"></div></div><span class="bar-val">4.08 ms</span></div>
-          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:41%"></div></div><span class="bar-val">3.53 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:94%"></div></div><span class="bar-val">4.08 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:100%"></div></div><span class="bar-val">4.36 ms</span></div>
         </div>
       
         <div class="bar-row">
           <div class="bar-meta">
             <strong>POST /api/runs/ingest (에이전트 파이프라인)</strong>
-            <span class="pill good">-0.36 (-10%)</span>
+            <span class="pill good">-0.27 (-7.5%)</span>
           </div>
-          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:42%"></div></div><span class="bar-val">3.59 ms</span></div>
-          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:38%"></div></div><span class="bar-val">3.23 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:82%"></div></div><span class="bar-val">3.59 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:76%"></div></div><span class="bar-val">3.32 ms</span></div>
         </div>
       
         <div class="bar-row">
           <div class="bar-meta">
             <strong>POST /api/runs/:id/approve (승인+발행+Outbox)</strong>
-            <span class="pill bad">+6.79 (+379.3%)</span>
+            <span class="pill bad">+2.43 (+135.8%)</span>
           </div>
-          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:21%"></div></div><span class="bar-val">1.79 ms</span></div>
-          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:100%"></div></div><span class="bar-val">8.58 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">Before</span><div class="bar-bg"><div class="bar-fill before" style="width:41%"></div></div><span class="bar-val">1.79 ms</span></div>
+          <div class="bar-track"><span class="bar-tag">After</span><div class="bar-bg"><div class="bar-fill after" style="width:97%"></div></div><span class="bar-val">4.22 ms</span></div>
         </div>
       
       </div>
@@ -162,26 +162,26 @@
           <thead><tr><th>항목</th><th>Before</th><th>After</th><th>변화</th><th>예산</th></tr></thead>
           <tbody>
         <tr>
-          <td>유닛 테스트 (23개)</td>
+          <td>유닛 테스트 (25개)</td>
           <td>1559 ms</td>
-          <td><strong>1677 ms</strong></td>
-          <td><span class="pill bad">+118 (+7.6%)</span></td>
+          <td><strong>2045 ms</strong></td>
+          <td><span class="pill bad">+486 (+31.2%)</span></td>
           <td class="sub">2000ms</td>
         </tr>
       
         <tr>
           <td>통합·보안 테스트 (15개)</td>
           <td>1916 ms</td>
-          <td><strong>2156 ms</strong></td>
-          <td><span class="pill bad">+240 (+12.5%)</span></td>
+          <td><strong>2495 ms</strong></td>
+          <td><span class="pill bad">+579 (+30.2%)</span></td>
           <td class="sub">5000ms</td>
         </tr>
       
         <tr>
           <td>OSS 유출 스캔</td>
           <td>85 ms</td>
-          <td><strong>125 ms</strong></td>
-          <td><span class="pill bad">+40 (+47.1%)</span></td>
+          <td><strong>134 ms</strong></td>
+          <td><span class="pill bad">+49 (+57.6%)</span></td>
           <td class="sub">-</td>
         </tr>
       
@@ -196,7 +196,7 @@
         </table>
         <div style="margin-top:10px;">
           <div class="sub" style="font-weight:700; margin-bottom:4px;">가장 느린 테스트 Top 3</div>
-          <div class="sub">• <strong>192ms</strong> — does not double-publish when OutboxWorker ticks during a slow publish, and r</div><div class="sub">• <strong>149ms</strong> — blocks duplicate publish even if lease expires mid-flight and blocks retryin</div><div class="sub">• <strong>88ms</strong> — enforces owner-created accounts, RBAC least privilege, and last-owner protec</div>
+          <div class="sub">• <strong>194ms</strong> — does not double-publish when OutboxWorker ticks during a slow publish, and r</div><div class="sub">• <strong>149ms</strong> — blocks duplicate publish even if lease expires mid-flight and blocks retryin</div><div class="sub">• <strong>91ms</strong> — enforces owner-created accounts, RBAC least privilege, and last-owner protec</div>
         </div>
       </div>
     </section>
@@ -209,33 +209,33 @@
         <tr>
           <td><strong>GET /api/health</strong><div class="sub">100회 측정</div></td>
           <td>0.45 / 0.82 ms</td>
-          <td><strong>0.44 / 0.99 ms</strong></td>
-          <td><span class="pill bad">+0.17 (+20.7%)</span></td>
-          <td>1981.9 → <strong>1896.2</strong> req/s <span class="pill neutral">-85.7 (-4.3%)</span></td>
+          <td><strong>0.45 / 1.95 ms</strong></td>
+          <td><span class="pill bad">+1.13 (+137.8%)</span></td>
+          <td>1981.9 → <strong>1469.5</strong> req/s <span class="pill bad">-512.4 (-25.9%)</span></td>
         </tr>
       
         <tr>
           <td><strong>GET /api/runs (인증+SQLite)</strong><div class="sub">100회 측정</div></td>
           <td>2.27 / 4.08 ms</td>
-          <td><strong>2.37 / 3.53 ms</strong></td>
-          <td><span class="pill good">-0.55 (-13.5%)</span></td>
-          <td>412.6 → <strong>396.4</strong> req/s <span class="pill neutral">-16.2 (-3.9%)</span></td>
+          <td><strong>2.44 / 4.36 ms</strong></td>
+          <td><span class="pill bad">+0.28 (+6.9%)</span></td>
+          <td>412.6 → <strong>385.1</strong> req/s <span class="pill bad">-27.5 (-6.7%)</span></td>
         </tr>
       
         <tr>
           <td><strong>POST /api/runs/ingest (에이전트 파이프라인)</strong><div class="sub">30회 측정</div></td>
           <td>1.67 / 3.59 ms</td>
-          <td><strong>1.64 / 3.23 ms</strong></td>
-          <td><span class="pill good">-0.36 (-10%)</span></td>
-          <td>487.2 → <strong>511.5</strong> req/s <span class="pill good">+24.3 (+5%)</span></td>
+          <td><strong>2.01 / 3.32 ms</strong></td>
+          <td><span class="pill good">-0.27 (-7.5%)</span></td>
+          <td>487.2 → <strong>421.1</strong> req/s <span class="pill bad">-66.1 (-13.6%)</span></td>
         </tr>
       
         <tr>
           <td><strong>POST /api/runs/:id/approve (승인+발행+Outbox)</strong><div class="sub">20회 측정</div></td>
           <td>1.23 / 1.79 ms</td>
-          <td><strong>1.87 / 8.58 ms</strong></td>
-          <td><span class="pill bad">+6.79 (+379.3%)</span></td>
-          <td>778.7 → <strong>371.9</strong> req/s <span class="pill bad">-406.8 (-52.2%)</span></td>
+          <td><strong>1.98 / 4.22 ms</strong></td>
+          <td><span class="pill bad">+2.43 (+135.8%)</span></td>
+          <td>778.7 → <strong>452.9</strong> req/s <span class="pill bad">-325.8 (-41.8%)</span></td>
         </tr>
       </tbody>
       </table>

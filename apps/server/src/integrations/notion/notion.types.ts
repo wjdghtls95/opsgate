@@ -46,15 +46,19 @@ export type NotionBlock =
   | NotionBulletedListBlock
   | NotionImageBlock;
 
+export interface NotionTitlePropertyValue {
+  title: Array<{ text: { content: string } }>;
+}
+
+export interface NotionDatabaseSchemaResponse {
+  properties?: Record<string, { type?: string }>;
+}
+
 export interface NotionCreatePageRequest {
   parent: {
     database_id: string;
   };
-  properties: {
-    Name: {
-      title: Array<{ text: { content: string } }>;
-    };
-  };
+  properties: Record<string, NotionTitlePropertyValue>;
   children: NotionBlock[];
 }
 

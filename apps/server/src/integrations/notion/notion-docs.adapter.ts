@@ -6,12 +6,14 @@ import type {
   NotionBulletedListBlock,
   NotionCreatePageRequest,
   NotionCreatePageResponse,
+  NotionDatabaseSchemaResponse,
   NotionHeadingBlock,
   NotionImageBlock,
   NotionParagraphBlock,
 } from "./notion.types.js";
 
 const NOTION_PAGES_ENDPOINT = "https://api.notion.com/v1/pages";
+const NOTION_DATABASES_ENDPOINT = "https://api.notion.com/v1/databases";
 const NOTION_API_VERSION = "2022-06-28";
 
 function headingBlock(content: string): NotionHeadingBlock {
@@ -49,6 +51,7 @@ function imageBlock(url: string): NotionImageBlock {
 export class NotionDocsAdapter implements DocsAdapter {
   readonly name = "notion";
   readonly isLive = true;
+  private readonly titlePropertyCache = new Map<string, string>();
 
   constructor(
     private readonly apiKey: string,
@@ -61,6 +64,34 @@ export class NotionDocsAdapter implements DocsAdapter {
     target?: DocsTargetOptions,
   ): Promise<CreatedDocPage> {
     const effectiveDatabaseId = target?.databaseId?.trim() || this.databaseId;
+    const hadCachedTitle = this.titlePropertyCache.has(effectiveDatabaseId);
+    const titlePropertyName = await this.resolveTitlePropertyName(effectiveDatabaseId);
+    const children = this.buildPageBlocks(report);
+
+    let response = await this.postCreatePage(effectiveDatabaseId, titlePropertyName, run.title, children);
+
+    // If a cached title property name became stale after a Notion DB column rename,
+    // 400 guarantees no page was created -> refresh schema once and retry only if the name changed.
+    if (response.status === 400 && hadCachedTitle) {
+      this.titlePropertyCache.delete(effectiveDatabaseId);
+      const refreshedName = await this.resolveTitlePropertyName(effectiveDatabaseId);
+
+      if (refreshedName !== titlePropertyName) {
+        response = await this.postCreatePage(effectiveDatabaseId, refreshedName, run.title, children);
+      }
+    }
+
+    if (!response.ok) {
+      const errorSnippet = await readErrorSnippet(response);
+      throw new Error(`Notion API ${response.status}: ${errorSnippet}`);
+    }
+
+    const data = (await response.json()) as NotionCreatePageResponse;
+
+    return { id: data.id, url: data.url };
+  }
+
+  private buildPageBlocks(report: AnalysisReport): NotionBlock[] {
     const estimateSummary = [
       `가능 여부: ${report.estimate.feasible}`,
       `예상 공수: ${report.estimate.effortHoursMin}~${report.estimate.effortHoursMax}시간`,
@@ -81,17 +112,26 @@ export class NotionDocsAdapter implements DocsAdapter {
       children.push(imageBlock(report.visual.previewUrl));
     }
 
+    return children;
+  }
+
+  private async postCreatePage(
+    databaseId: string,
+    titlePropertyName: string,
+    runTitle: string,
+    children: NotionBlock[],
+  ): Promise<Response> {
     const requestBody: NotionCreatePageRequest = {
-      parent: { database_id: effectiveDatabaseId },
+      parent: { database_id: databaseId },
       properties: {
-        Name: {
-          title: [{ text: { content: `[OpsGate] ${run.title}`.slice(0, 100) } }],
+        [titlePropertyName]: {
+          title: [{ text: { content: `[OpsGate] ${runTitle}`.slice(0, 100) } }],
         },
       },
       children,
     };
 
-    const response = await fetchWithTimeout(NOTION_PAGES_ENDPOINT, {
+    return fetchWithTimeout(NOTION_PAGES_ENDPOINT, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
@@ -100,14 +140,34 @@ export class NotionDocsAdapter implements DocsAdapter {
       },
       body: JSON.stringify(requestBody),
     });
+  }
+
+  private async resolveTitlePropertyName(databaseId: string): Promise<string> {
+    const cached = this.titlePropertyCache.get(databaseId);
+    if (cached) {
+      return cached;
+    }
+
+    const response = await fetchWithTimeout(
+      `${NOTION_DATABASES_ENDPOINT}/${encodeURIComponent(databaseId)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Notion-Version": NOTION_API_VERSION,
+        },
+      },
+    );
 
     if (!response.ok) {
       const errorSnippet = await readErrorSnippet(response);
-      throw new Error(`Notion API ${response.status}: ${errorSnippet}`);
+      throw new Error(`Notion DB metadata API ${response.status}: ${errorSnippet}`);
     }
 
-    const data = (await response.json()) as NotionCreatePageResponse;
+    const schema = (await response.json()) as NotionDatabaseSchemaResponse;
+    const entry = Object.entries(schema.properties ?? {}).find(([, prop]) => prop.type === "title");
+    const resolvedName = entry?.[0] ?? "Name";
 
-    return { id: data.id, url: data.url };
+    this.titlePropertyCache.set(databaseId, resolvedName);
+    return resolvedName;
   }
 }

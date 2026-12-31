@@ -110,15 +110,28 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
 
     try {
       const capturedNotionDbs: string[] = [];
+      const capturedNotionPropKeys: string[][] = [];
       const capturedJiraKeys: string[] = [];
 
       vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
         const urlStr = String(url);
+
+        if (urlStr.includes("api.notion.com/v1/databases/")) {
+          const isPaymentsDb = urlStr.endsWith("/11111111222222223333333344444444");
+          return new Response(
+            JSON.stringify({
+              properties: isPaymentsDb ? { 제목: { type: "title" } } : { Name: { type: "title" } },
+            }),
+            { status: 200 },
+          );
+        }
+
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
 
-        if (urlStr.includes("api.notion.com")) {
+        if (urlStr.includes("api.notion.com/v1/pages")) {
           const parent = body.parent as { database_id: string };
           capturedNotionDbs.push(parent.database_id);
+          capturedNotionPropKeys.push(Object.keys((body.properties ?? {}) as Record<string, unknown>));
           return new Response(
             JSON.stringify({ id: "page-1", url: `https://notion.so/${parent.database_id}/page-1` }),
             { status: 200 },
@@ -138,8 +151,8 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
         slug: "payments",
         name: "결제 서비스",
         description: "결제 전용",
-        discordChannelId: "999888777666",
-        notionDatabaseId: "project-payments-db",
+        discordChannelId: "1580825540364075081",
+        notionDatabaseId: "11111111222222223333333344444444",
         jiraProjectKey: "PAY",
       });
 
@@ -172,16 +185,80 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
       });
       await publisher.publish(defaultRun, singleItemReport);
 
-      expect(capturedNotionDbs).toEqual(["project-payments-db", "global-notion-db"]);
+      expect(capturedNotionDbs).toEqual(["11111111222222223333333344444444", "global-notion-db"]);
+      expect(capturedNotionPropKeys).toEqual([["제목"], ["Name"]]);
       expect(capturedJiraKeys).toEqual(["PAY", "GLOBAL"]);
 
       const payOutbox = db.outbox.list(customProject.id);
       expect(payOutbox).toHaveLength(1);
       const payMsgPayload = JSON.parse(payOutbox[0].payloadJson) as { channelId: string; threadId?: string };
-      expect(payMsgPayload.channelId).toBe("999888777666");
+      expect(payMsgPayload.channelId).toBe("1580825540364075081");
       expect(payMsgPayload.threadId).toBeUndefined();
     } finally {
       db.close();
     }
+  });
+
+  it("refreshes cached Notion title property once on 400 after a column rename and propagates 429 metadata errors cleanly", async () => {
+    let currentDbTitleProp = "제목";
+    let pageCalls = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const urlStr = String(url);
+
+      if (urlStr.includes("api.notion.com/v1/databases/rate-limited-db")) {
+        return new Response("Rate limited", { status: 429 });
+      }
+
+      if (urlStr.includes("api.notion.com/v1/databases/")) {
+        return new Response(
+          JSON.stringify({ properties: { [currentDbTitleProp]: { type: "title" } } }),
+          { status: 200 },
+        );
+      }
+
+      pageCalls += 1;
+      const body = JSON.parse(String(init?.body ?? "{}")) as { properties: Record<string, unknown> };
+      if (!Object.prototype.hasOwnProperty.call(body.properties, currentDbTitleProp)) {
+        return new Response("title property mismatch", { status: 400 });
+      }
+
+      return new Response(JSON.stringify({ id: `page-${pageCalls}`, url: `https://notion.so/page-${pageCalls}` }), {
+        status: 200,
+      });
+    });
+
+    const notion = new NotionDocsAdapter("ntn-test", "44774647e43e8132a273c294c4b9a382");
+    const report = buildTwoItemReport();
+    const dummyRun = {
+      id: "run_1",
+      projectId: "proj_default",
+      source: "admin" as const,
+      channelId: "admin-console",
+      threadId: "t1",
+      title: "컬럼명 변경 테스트",
+      status: "approved" as const,
+      payloadHash: "h1",
+      triage: null,
+      analysis: report,
+      published: null,
+      approval: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // 1. First call caches "제목" and succeeds
+    const firstPage = await notion.createSummaryPage(dummyRun, report);
+    expect(firstPage.id).toBe("page-1");
+
+    // 2. Column renamed from "제목" -> "이름": 400 invalidates cache, refreshes schema, retries ONCE and succeeds
+    currentDbTitleProp = "이름";
+    const secondPage = await notion.createSummaryPage(dummyRun, report);
+    expect(secondPage.id).toBe("page-3");
+
+    // 3. Metadata lookup 429 propagates cleanly instead of falling back to bogus "Name" 400
+    await expect(
+      notion.createSummaryPage(dummyRun, report, { databaseId: "rate-limited-db" }),
+    ).rejects.toThrow(/Notion DB metadata API 429/);
   });
 });
