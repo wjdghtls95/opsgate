@@ -113,6 +113,12 @@ export const opsgateApi = {
       body: JSON.stringify({ role }),
     }),
 
+  updateUserDiscordId: (userId: string, discordUserId: string | null) =>
+    apiJson<AuthUserResponse>(`/api/users/${userId}/discord`, {
+      method: "PATCH",
+      body: JSON.stringify({ discordUserId }),
+    }),
+
   deleteUser: (userId: string) =>
     apiJson<AuthUserResponse>(`/api/users/${userId}`, {
       method: "DELETE",

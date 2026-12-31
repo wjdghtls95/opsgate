@@ -1,9 +1,27 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Inject, Injectable, type OnModuleDestroy } from "@nestjs/common";
+import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import type { AnalysisReport, PublishTargets } from "@opsgate/shared";
+import { computePublishHash } from "../common/utils/publish-hash.util.js";
 import { ConfigService } from "../config/config.service.js";
+import type { OpsGateConfig } from "../config/config.types.js";
 import { DEFAULT_PRICING_RULES } from "./pricing-rules.seed.js";
+
+export const LATEST_SCHEMA_VERSION = 1;
+
+interface TableColumnInfoRow {
+  name: string;
+}
+
+interface PendingBackfillRow {
+  id: string;
+  project_id: string;
+  title: string;
+  analysis_json: string | null;
+  notion_database_id: string | null;
+  jira_project_key: string | null;
+}
 
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS projects (
@@ -112,18 +130,22 @@ const SCHEMA_SQL = `
 
 @Injectable()
 export class SqliteClientService implements OnModuleDestroy {
+  private readonly logger = new Logger(SqliteClientService.name);
+  private inTransaction = false;
   readonly db: DatabaseSync;
 
   constructor(@Inject(ConfigService) configService: ConfigService) {
-    const dbPath = configService.value.dbPath;
+    const config = configService.value;
+    const dbPath = config.dbPath;
+    const existedBeforeOpen = dbPath !== ":memory:" && existsSync(dbPath);
 
     if (dbPath !== ":memory:") {
       mkdirSync(dirname(dbPath), { recursive: true });
     }
 
     this.db = new DatabaseSync(dbPath);
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-    this.migrate();
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    this.migrate(dbPath, existedBeforeOpen, config);
     this.seedDefaults();
   }
 
@@ -139,8 +161,181 @@ export class SqliteClientService implements OnModuleDestroy {
     }
   }
 
-  private migrate(): void {
-    this.db.exec(SCHEMA_SQL);
+  transaction<T>(fn: () => T): T {
+    if (this.inTransaction) {
+      return fn();
+    }
+
+    // Only set inTransaction AFTER BEGIN IMMEDIATE succeeds so a transient SQLITE_BUSY never poisons the flag.
+    this.db.exec("BEGIN IMMEDIATE;");
+    this.inTransaction = true;
+
+    try {
+      const result = fn();
+      this.db.exec("COMMIT;");
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK;");
+      } catch {
+        // ignore rollback failure if connection already closed
+      }
+      throw err;
+    } finally {
+      this.inTransaction = false;
+    }
+  }
+
+  getSchemaVersion(): number {
+    const row = this.db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
+    return Number(row?.user_version ?? 0);
+  }
+
+  private hasColumn(tableName: string, columnName: string): boolean {
+    const columns = this.db.prepare(`PRAGMA table_info(${tableName})`).all() as unknown as TableColumnInfoRow[];
+    return columns.some((column) => column.name === columnName);
+  }
+
+  private hasExistingData(): boolean {
+    const tableRow = this.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'runs', 'projects') LIMIT 1")
+      .get() as { name?: string } | undefined;
+
+    if (!tableRow?.name) {
+      return false;
+    }
+
+    for (const table of ["users", "runs"]) {
+      const exists = this.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table) as { name?: string } | undefined;
+      if (exists?.name) {
+        const countRow = this.db.prepare(`SELECT COUNT(*) as cnt FROM ${table}`).get() as { cnt?: number } | undefined;
+        if (Number(countRow?.cnt ?? 0) > 0) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  private createPreMigrationBackup(dbPath: string, currentVersion: number): string {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backupPath = `${dbPath}.bak-v${currentVersion}-${stamp}.sqlite`;
+    const escapedPath = backupPath.replace(/'/g, "''");
+    this.db.exec(`VACUUM INTO '${escapedPath}';`);
+    return backupPath;
+  }
+
+  private migrate(dbPath: string, existedBeforeOpen: boolean, config: OpsGateConfig): void {
+    const currentVersion = this.getSchemaVersion();
+
+    if (currentVersion > LATEST_SCHEMA_VERSION) {
+      throw new Error(
+        `FATAL: Database schema version (${currentVersion}) is newer than this OpsGate build (${LATEST_SCHEMA_VERSION}). ` +
+          "Refusing to boot to prevent data corruption. Upgrade OpsGate or restore a matching backup.",
+      );
+    }
+
+    if (currentVersion === LATEST_SCHEMA_VERSION) {
+      return;
+    }
+
+    if (existedBeforeOpen && dbPath !== ":memory:" && this.hasExistingData()) {
+      const backupPath = this.createPreMigrationBackup(dbPath, currentVersion);
+      if (config.nodeEnv !== "test") {
+        this.logger.log(`[DB Migration] Created pre-migration backup: ${backupPath}`);
+      }
+    }
+
+    if (currentVersion < 1) {
+      this.applyMigrationV1(config);
+    }
+  }
+
+  private applyMigrationV1(config: OpsGateConfig): void {
+    this.transaction(() => {
+      this.db.exec(SCHEMA_SQL);
+
+      if (!this.hasColumn("runs", "requested_by")) {
+        this.db.exec("ALTER TABLE runs ADD COLUMN requested_by TEXT;");
+      }
+      if (!this.hasColumn("runs", "publish_targets_json")) {
+        this.db.exec("ALTER TABLE runs ADD COLUMN publish_targets_json TEXT;");
+      }
+      if (!this.hasColumn("approvals", "actor_id")) {
+        this.db.exec("ALTER TABLE approvals ADD COLUMN actor_id TEXT;");
+      }
+      if (!this.hasColumn("approvals", "self_approved")) {
+        this.db.exec("ALTER TABLE approvals ADD COLUMN self_approved INTEGER;");
+      }
+      if (!this.hasColumn("users", "discord_user_id")) {
+        this.db.exec("ALTER TABLE users ADD COLUMN discord_user_id TEXT;");
+      }
+
+      this.db.exec(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_discord_user_id ON users(discord_user_id) WHERE discord_user_id IS NOT NULL;",
+      );
+
+      // Recompute publish hashes and snapshot targets for existing unapproved ('awaiting_approval' / 'held') runs.
+      // Already approved/published/rejected runs and their queued publish jobs remain untouched.
+      const pendingRuns = this.db
+        .prepare(
+          `SELECT r.id, r.project_id, r.title, r.analysis_json, p.notion_database_id, p.jira_project_key
+           FROM runs r
+           LEFT JOIN projects p ON p.id = r.project_id
+           WHERE r.status IN ('awaiting_approval', 'held') AND r.analysis_json IS NOT NULL`,
+        )
+        .all() as unknown as PendingBackfillRow[];
+
+      const updateRunStmt = this.db.prepare(
+        "UPDATE runs SET publish_targets_json = ?, payload_hash = ? WHERE id = ?",
+      );
+      const updateLedgerStmt = this.db.prepare(
+        `UPDATE approvals
+         SET payload_hash = ?
+         WHERE id = (
+           SELECT id FROM approvals
+           WHERE run_id = ? AND status IN ('pending', 'held')
+           ORDER BY created_at DESC LIMIT 1
+         )`,
+      );
+
+      const invalidateLedgerStmt = this.db.prepare(
+        `UPDATE approvals
+         SET status = 'invalidated', reason = '마이그레이션 중 손상된 분석 데이터로 무효화됨'
+         WHERE run_id = ? AND status IN ('pending', 'held')`,
+      );
+
+      for (const row of pendingRuns) {
+        if (!row.analysis_json) {
+          continue;
+        }
+        try {
+          const analysis = JSON.parse(row.analysis_json) as AnalysisReport;
+          if (!analysis || !Array.isArray(analysis.actionItems) || !Array.isArray(analysis.decisions) || !analysis.estimate || !analysis.visual) {
+            throw new Error("Malformed legacy analysis_json structure");
+          }
+          const publishTargets: PublishTargets = {
+            notionDatabaseId: row.notion_database_id?.trim() || config.notionDatabaseId?.trim() || null,
+            jiraProjectKey: row.jira_project_key?.trim() || config.jiraProjectKey?.trim() || null,
+          };
+          const nextHash = computePublishHash({
+            title: row.title,
+            analysis,
+            publishTargets,
+          });
+
+          updateRunStmt.run(JSON.stringify(publishTargets), nextHash, row.id);
+          updateLedgerStmt.run(nextHash, row.id);
+        } catch {
+          invalidateLedgerStmt.run(row.id);
+        }
+      }
+
+      this.db.exec("PRAGMA user_version = 1;");
+    });
   }
 
   private seedDefaults(): void {

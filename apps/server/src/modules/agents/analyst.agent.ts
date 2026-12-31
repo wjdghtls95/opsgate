@@ -1,12 +1,13 @@
 import { Inject, Injectable } from "@nestjs/common";
-import type {
-  ActionItem,
-  AnalysisReport,
-  CostEstimate,
-  IncomingThreadInput,
-  PricingRule,
-  TriageResult,
-  VisualArtifact,
+import {
+  ActionItemSchema,
+  type ActionItem,
+  type AnalysisReport,
+  type CostEstimate,
+  type IncomingThreadInput,
+  type PricingRule,
+  type TriageResult,
+  type VisualArtifact,
 } from "@opsgate/shared";
 import { LLM_PROVIDER_TOKEN } from "../../common/constants/di-tokens.js";
 import { maskSensitiveData } from "../../common/utils/masking.util.js";
@@ -66,20 +67,27 @@ export class AnalystAgent {
       () => fallbackDraft,
     );
 
+    const validatedDecisions = Array.isArray(llmDraft.decisions)
+      ? llmDraft.decisions.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+      : [];
+    const validatedRisks = Array.isArray(llmDraft.risks)
+      ? llmDraft.risks.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+      : [];
+    const validatedActionItems: ActionItem[] = Array.isArray(llmDraft.actionItems)
+      ? llmDraft.actionItems
+          .map((item) => ActionItemSchema.safeParse(item))
+          .filter((parsed): parsed is { success: true; data: ActionItem } => parsed.success)
+          .map((parsed) => parsed.data)
+      : [];
+
     return {
       background:
         typeof llmDraft.background === "string" && llmDraft.background.trim().length > 0
           ? llmDraft.background
           : fallbackDraft.background,
-      decisions:
-        Array.isArray(llmDraft.decisions) && llmDraft.decisions.length > 0
-          ? llmDraft.decisions
-          : fallbackDraft.decisions,
-      risks: Array.isArray(llmDraft.risks) && llmDraft.risks.length > 0 ? llmDraft.risks : fallbackDraft.risks,
-      actionItems:
-        Array.isArray(llmDraft.actionItems) && llmDraft.actionItems.length > 0
-          ? llmDraft.actionItems
-          : fallbackDraft.actionItems,
+      decisions: validatedDecisions.length > 0 ? validatedDecisions : fallbackDraft.decisions,
+      risks: validatedRisks.length > 0 ? validatedRisks : fallbackDraft.risks,
+      actionItems: validatedActionItems.length > 0 ? validatedActionItems : fallbackDraft.actionItems,
       estimate,
       relatedHistoryIds,
       visual,

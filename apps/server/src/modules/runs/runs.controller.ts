@@ -55,13 +55,13 @@ export class RunsController {
   @Roles("owner", "approver")
   @ApiBody({ type: IngestThreadDto })
   @ApiOperation({ summary: "채팅 스레드 수집 및 멀티 에이전트(Triage·Visualizer·Analyst) 실행" })
-  async ingest(@Body() body: unknown) {
+  async ingest(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const input = parseOrThrow(IncomingThreadInputSchema, body, {
       layer: "controller:runs",
       publicMessage: "스레드 입력 형식이 올바르지 않습니다",
     });
 
-    const run = await this.orchestrator.ingestThread(input);
+    const run = await this.orchestrator.ingestThread(input, req.user?.id ?? null);
 
     return { run };
   }
@@ -74,12 +74,18 @@ export class RunsController {
   async approve(@Param("id") id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const input = parseOrThrow(ApprovalDecisionInputSchema, body, {
       layer: "controller:runs",
-      publicMessage: "승인 결정 입력 형식이 올바르지 않습니다",
+      publicMessage: "승인 결정 입력 형식이 올바르지 않습니다 (expectedHash 16자리 hex 필수)",
       runId: id,
     });
 
-    const actor = req.user?.email ?? "unknown";
-    const run = await this.orchestrator.decideApproval(id, actor, input);
+    const run = await this.orchestrator.decideApproval(
+      id,
+      {
+        label: req.user?.email ?? "unknown",
+        userId: req.user?.id ?? null,
+      },
+      input,
+    );
 
     return { run };
   }

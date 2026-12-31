@@ -95,6 +95,7 @@ export async function createTestApp(envOverrides: Partial<NodeJS.ProcessEnv> = {
     OPSGATE_DB_PATH: ":memory:",
     OPSGATE_BOOTSTRAP_EMAIL: bootstrapEmail,
     OPSGATE_BOOTSTRAP_PASSWORD: bootstrapPassword,
+    OPSGATE_ALLOW_SELF_APPROVAL: "true",
     DISCORD_PUBLIC_KEY: discordPublicKeyHex,
     ...envOverrides,
   });

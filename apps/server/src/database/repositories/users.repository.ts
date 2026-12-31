@@ -42,6 +42,53 @@ export class UsersRepository {
     return row ? this.mapPublic(row) : null;
   }
 
+  findByDiscordUserId(discordUserId: string): UserPublic | null {
+    const normalized = discordUserId.trim();
+    if (!normalized) {
+      return null;
+    }
+
+    const row = this.sqlite.db
+      .prepare("SELECT * FROM users WHERE discord_user_id = ?")
+      .get(normalized) as UserRow | undefined;
+
+    return row ? this.mapPublic(row) : null;
+  }
+
+  updateDiscordUserId(userId: string, discordUserId: string | null): UserPublic {
+    const target = this.findById(userId);
+
+    if (!target) {
+      throw new AppError({
+        code: "USER_NOT_FOUND",
+        httpStatus: 404,
+        layer: "db:users",
+        internalMessage: `User not found for discord link update: ${userId}`,
+      });
+    }
+
+    const normalized = discordUserId?.trim() || null;
+
+    if (normalized) {
+      const existing = this.findByDiscordUserId(normalized);
+      if (existing && existing.id !== userId) {
+        throw new AppError({
+          code: "DISCORD_ID_ALREADY_LINKED",
+          httpStatus: 409,
+          layer: "db:users",
+          internalMessage: `Discord user ID ${normalized} is already linked to user ${existing.id}`,
+          publicMessage: "해당 Discord 사용자 ID는 이미 다른 계정에 연결되어 있습니다",
+        });
+      }
+    }
+
+    this.sqlite.db
+      .prepare("UPDATE users SET discord_user_id = ? WHERE id = ?")
+      .run(normalized, userId);
+
+    return this.findById(userId)!;
+  }
+
   list(): UserPublic[] {
     const rows = this.sqlite.db
       .prepare("SELECT * FROM users ORDER BY created_at ASC")
@@ -189,6 +236,7 @@ export class UsersRepository {
       email: row.email,
       name: row.name,
       role: row.role as UserRole,
+      discordUserId: row.discord_user_id ?? null,
       createdAt: row.created_at,
     };
   }

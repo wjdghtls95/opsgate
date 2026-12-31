@@ -76,6 +76,16 @@ export class UpdateUserRoleDto {
   role!: UserRole;
 }
 
+export class UpdateUserDiscordDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: "123456789012345678",
+    description: "연결할 Discord 사용자 ID (17~20자리 숫자, 연결 해제 시 null)",
+  })
+  discordUserId!: string | null;
+}
+
 export class InitialSetupDto {
   @ApiProperty({
     type: String,

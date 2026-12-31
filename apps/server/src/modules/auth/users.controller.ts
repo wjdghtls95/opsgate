@@ -1,10 +1,10 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Req } from "@nestjs/common";
 import { ApiBody, ApiCookieAuth, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
-import { CreateUserInputSchema, UpdateUserRoleInputSchema } from "@opsgate/shared";
+import { CreateUserInputSchema, UpdateUserDiscordInputSchema, UpdateUserRoleInputSchema } from "@opsgate/shared";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import type { AuthenticatedRequest } from "../../common/types/http.types.js";
 import { parseOrThrow } from "../../common/utils/validation.util.js";
-import { CreateUserDto, UpdateUserRoleDto } from "./auth.dto.js";
+import { CreateUserDto, UpdateUserDiscordDto, UpdateUserRoleDto } from "./auth.dto.js";
 import { AuthService } from "./auth.service.js";
 
 @ApiTags("Auth & RBAC")
@@ -43,6 +43,19 @@ export class UsersController {
     });
 
     return { user: this.auth.updateManagedUserRole(id, input.role) };
+  }
+
+  @Patch(":id/discord")
+  @ApiParam({ name: "id", description: "Discord 사용자 ID를 연결·해제할 사용자 ID", example: "usr_example" })
+  @ApiBody({ type: UpdateUserDiscordDto })
+  @ApiOperation({ summary: "계정의 Discord 사용자 ID 연결/해제 (자기 승인 판별 및 역할 검증용, owner 전용)" })
+  updateDiscordId(@Param("id") id: string, @Body() body: unknown) {
+    const input = parseOrThrow(UpdateUserDiscordInputSchema, body, {
+      layer: "controller:users",
+      publicMessage: "Discord 사용자 ID는 17~20자리 숫자이거나 null이어야 합니다",
+    });
+
+    return { user: this.auth.updateManagedUserDiscordId(id, input.discordUserId) };
   }
 
   @Delete(":id")

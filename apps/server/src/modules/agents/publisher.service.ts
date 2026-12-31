@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import type { AnalysisReport, ProjectRecord, PublishedLinks, RunRecord } from "@opsgate/shared";
 import { DOCS_ADAPTER_TOKEN, TRACKER_ADAPTER_TOKEN } from "../../common/constants/di-tokens.js";
 import { AppError } from "../../common/errors/app.error.js";
+import { computePublishHash } from "../../common/utils/publish-hash.util.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { ProjectsRepository } from "../../database/repositories/projects.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
@@ -38,7 +39,12 @@ export class PublisherService {
     return this.inFlightRunIds.has(runId);
   }
 
-  async publish(run: RunRecord, report: AnalysisReport, leaseJobId?: string): Promise<PublishedLinks> {
+  async publish(
+    run: RunRecord,
+    report: AnalysisReport,
+    leaseJobId?: string,
+    expectedJobHash?: string,
+  ): Promise<PublishedLinks> {
     if (this.inFlightRunIds.has(run.id)) {
       throw new AppError({
         code: "PUBLISH_ALREADY_IN_PROGRESS",
@@ -62,18 +68,64 @@ export class PublisherService {
 
       renewLease();
 
-      const latestRun = this.runs.findById(run.id) ?? run;
+      const latestRun = this.runs.findById(run.id);
+      if (!latestRun) {
+        throw new AppError({
+          code: "RUN_NOT_FOUND",
+          httpStatus: 404,
+          layer: "service:publisher",
+          internalMessage: `Run not found on publish: ${run.id}`,
+          runId: run.id,
+        });
+      }
+
+      this.assertAuthorizedToPublish(latestRun, report, expectedJobHash ?? run.payloadHash);
+
       const project = this.projects.findById(latestRun.projectId);
       const existingLinks: PublishedLinks = latestRun.published ?? {
         jiraKeys: [],
         jiraUrls: [],
       };
 
+      // Use snapshotted publish targets strictly when present; only fall back to live project on legacy runs (publishTargets === null).
+      let effectiveNotionDatabaseId: string | undefined;
+      let effectiveJiraProjectKey: string | undefined;
+
+      if (latestRun.publishTargets !== null) {
+        if (this.docs.isLive && !latestRun.publishTargets.notionDatabaseId) {
+          throw new AppError({
+            code: "PUBLISH_TARGET_DRIFT",
+            httpStatus: 409,
+            layer: "service:publisher",
+            internalMessage: `Blocked live Notion publish for run ${latestRun.id}: approved snapshot had notionDatabaseId=null`,
+            publicMessage: "승인 시점에는 Notion이 미설정(Mock) 상태였으나 현재 실연동이 활성화되어 발행을 차단했습니다. 재검토 후 다시 등록해 주세요",
+            projectId: latestRun.projectId,
+            runId: latestRun.id,
+          });
+        }
+        if (this.tracker.isLive && !latestRun.publishTargets.jiraProjectKey) {
+          throw new AppError({
+            code: "PUBLISH_TARGET_DRIFT",
+            httpStatus: 409,
+            layer: "service:publisher",
+            internalMessage: `Blocked live Jira publish for run ${latestRun.id}: approved snapshot had jiraProjectKey=null`,
+            publicMessage: "승인 시점에는 Jira가 미설정(Mock) 상태였으나 현재 실연동이 활성화되어 발행을 차단했습니다. 재검토 후 다시 등록해 주세요",
+            projectId: latestRun.projectId,
+            runId: latestRun.id,
+          });
+        }
+        effectiveNotionDatabaseId = latestRun.publishTargets.notionDatabaseId ?? undefined;
+        effectiveJiraProjectKey = latestRun.publishTargets.jiraProjectKey ?? undefined;
+      } else {
+        effectiveNotionDatabaseId = project?.notionDatabaseId?.trim() || undefined;
+        effectiveJiraProjectKey = project?.jiraProjectKey?.trim() || undefined;
+      }
+
       // Checkpoint 1: Notion summary page (skip if already created on an earlier attempt)
       let notionUrl = existingLinks.notionUrl;
       if (!notionUrl) {
         const notionPage = await this.docs.createSummaryPage(latestRun, report, {
-          databaseId: project?.notionDatabaseId?.trim() || undefined,
+          databaseId: effectiveNotionDatabaseId || undefined,
         });
         notionUrl = notionPage.url;
         this.runs.update(latestRun.id, {
@@ -88,7 +140,7 @@ export class PublisherService {
       // Checkpoint 2: Jira tickets — persist & renew lease after EVERY single ticket
       const jiraKeys = [...(existingLinks.jiraKeys ?? [])];
       const jiraUrls = [...(existingLinks.jiraUrls ?? [])];
-      const jiraTarget = { projectKey: project?.jiraProjectKey?.trim() || undefined };
+      const jiraTarget = { projectKey: effectiveJiraProjectKey || undefined };
 
       for (let index = jiraKeys.length; index < report.actionItems.length; index += 1) {
         const item = report.actionItems[index];
@@ -142,6 +194,59 @@ export class PublisherService {
       return links;
     } finally {
       this.inFlightRunIds.delete(run.id);
+    }
+  }
+
+  private assertAuthorizedToPublish(run: RunRecord, report: AnalysisReport, jobHash: string): void {
+    if (!jobHash || jobHash !== run.payloadHash) {
+      throw new AppError({
+        code: "PUBLISH_HASH_MISMATCH",
+        httpStatus: 409,
+        layer: "service:publisher",
+        internalMessage: `Publish blocked for run ${run.id}: jobHash=${jobHash} !== run.payloadHash=${run.payloadHash}`,
+        publicMessage: "발행 작업 해시가 최신 실행 해시와 일치하지 않아 발행을 차단했습니다",
+        projectId: run.projectId,
+        runId: run.id,
+      });
+    }
+
+    if (run.publishTargets !== null) {
+      const recomputedHash = computePublishHash({
+        title: run.title,
+        analysis: report,
+        publishTargets: run.publishTargets,
+      });
+      if (recomputedHash !== run.payloadHash) {
+        throw new AppError({
+          code: "PUBLISH_CONTENT_TAMPERED",
+          httpStatus: 409,
+          layer: "service:publisher",
+          internalMessage: `Publish blocked for run ${run.id}: recomputedHash=${recomputedHash} !== stored=${run.payloadHash}`,
+          publicMessage: "저장된 분석 내용이 승인 해시와 일치하지 않아 발행을 차단했습니다",
+          projectId: run.projectId,
+          runId: run.id,
+        });
+      }
+    }
+
+    const requiresHumanApproval = run.triage?.requiresHumanApproval !== false;
+    if (!requiresHumanApproval) {
+      return;
+    }
+
+    const approval = run.approval;
+    const isApprovedState = run.status === "approved" || run.status === "published";
+
+    if (!approval || approval.status !== "approved" || approval.payloadHash !== run.payloadHash || !isApprovedState) {
+      throw new AppError({
+        code: "PUBLISH_APPROVAL_REQUIRED",
+        httpStatus: 409,
+        layer: "service:publisher",
+        internalMessage: `Publish blocked for run ${run.id}: run.status=${run.status}, approval.status=${approval?.status ?? "none"}, approval.hash=${approval?.payloadHash ?? "none"}, run.hash=${run.payloadHash}`,
+        publicMessage: "승인이 완료되지 않았거나 무효화된 실행 건은 발행할 수 없습니다",
+        projectId: run.projectId,
+        runId: run.id,
+      });
     }
   }
 }

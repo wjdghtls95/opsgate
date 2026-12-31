@@ -41,6 +41,7 @@ describe("RunsRepository isolation & hash-bound approval", () => {
           runId: runA.id,
           decision: "approved",
           actor: "owner@opsgate.local",
+          expectedHash: runA.payloadHash,
         }),
       ).toThrow();
     } finally {

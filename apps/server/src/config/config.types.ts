@@ -6,6 +6,7 @@ export interface OpsGateConfig {
   port: number;
   dbPath: string;
   autoApproveLowRisk: boolean;
+  allowSelfApproval: boolean;
   disableLoginRateLimit: boolean;
   bootstrapEmail?: string;
   bootstrapPassword?: string;

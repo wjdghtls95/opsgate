@@ -72,6 +72,7 @@ async function main(): Promise<void> {
     OPSGATE_DB_PATH: ":memory:",
     OPSGATE_BOOTSTRAP_EMAIL: email,
     OPSGATE_BOOTSTRAP_PASSWORD: password,
+    OPSGATE_ALLOW_SELF_APPROVAL: "true",
   });
 
   const app = await NestFactory.create(

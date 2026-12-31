@@ -88,7 +88,11 @@ export class OutboxWorker implements OnModuleDestroy {
               throw new Error(`Publish target run not ready: ${payload.runId}`);
             }
 
-            await this.publisher.publish(run, run.analysis, job.id);
+            if (!payload.payloadHash) {
+              throw new Error(`Publish job ${job.id} missing payloadHash for run ${payload.runId}`);
+            }
+
+            await this.publisher.publish(run, run.analysis, job.id, payload.payloadHash);
           }
 
           this.outbox.markSent(job.id);

@@ -49,6 +49,7 @@ export class SessionsRepository {
       email: row.email,
       name: row.name,
       role: row.role as UserRole,
+      discordUserId: row.discord_user_id ?? null,
       createdAt: row.created_at,
     };
   }

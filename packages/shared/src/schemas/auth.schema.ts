@@ -17,10 +17,21 @@ export const CreateUserInputSchema = z.object({
 });
 export type CreateUserInput = z.infer<typeof CreateUserInputSchema>;
 
+export const DISCORD_USER_ID_PATTERN = /^\d{17,20}$/;
+
 export const UpdateUserRoleInputSchema = z.object({
   role: UserRoleSchema,
 });
 export type UpdateUserRoleInput = z.infer<typeof UpdateUserRoleInputSchema>;
+
+export const UpdateUserDiscordInputSchema = z.object({
+  discordUserId: z
+    .string()
+    .trim()
+    .regex(DISCORD_USER_ID_PATTERN, "Discord 사용자 ID는 17~20자리 숫자(Snowflake)여야 합니다")
+    .nullable(),
+});
+export type UpdateUserDiscordInput = z.infer<typeof UpdateUserDiscordInputSchema>;
 
 export const ChangePasswordInputSchema = z.object({
   currentPassword: z.string().min(1).max(200),
@@ -41,5 +52,6 @@ export interface UserPublic {
   email: string;
   name: string;
   role: UserRole;
+  discordUserId: string | null;
   createdAt: string;
 }

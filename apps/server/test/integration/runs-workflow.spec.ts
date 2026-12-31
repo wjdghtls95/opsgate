@@ -1,6 +1,7 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OutboxRepository } from "../../src/database/repositories/outbox.repository.js";
+import { RunsRepository } from "../../src/database/repositories/runs.repository.js";
 import { SqliteClientService } from "../../src/database/sqlite-client.service.js";
 import { OutboxWorker } from "../../src/modules/outbox/outbox.worker.js";
 import { createTestApp, type TestAppContext } from "../helpers/test-app.factory.js";
@@ -251,7 +252,8 @@ describe("Integration: Projects, Runs Workflow & Outbox", () => {
       ctx.docsAdapter.delayMs = 0;
     }
 
-    // Crash recovery: simulate a leased 'pending' publish job abandoned mid-flight -> recovers once lease expires
+    // Crash recovery: simulate an APPROVED run whose leased 'pending' publish job was abandoned mid-flight -> recovers once lease expires
+    const runsRepo = ctx.app.get(RunsRepository);
     const crashedRunRes = await request(ctx.app.getHttpServer())
       .post("/api/runs/ingest")
       .set("Cookie", ctx.ownerCookie)
@@ -264,6 +266,14 @@ describe("Integration: Projects, Runs Workflow & Outbox", () => {
 
     const crashedRunId = crashedRunRes.body.run.id as string;
     const crashedHash = crashedRunRes.body.run.payloadHash as string;
+
+    // Commit approval ledger + outbox publish job (simulating process crash right before executeQueuedPublish finishes)
+    runsRepo.decideApproval({
+      runId: crashedRunId,
+      decision: "approved",
+      actor: ctx.bootstrapEmail,
+      expectedHash: crashedHash,
+    });
 
     outboxRepo.enqueue({
       projectId: "proj_default",

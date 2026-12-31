@@ -55,6 +55,8 @@ Discord works in two directions:
    - `https://<your-public-https-domain>/webhooks/discord`
    - Discord sends a signed `PING` (`type: 1`); OpsGate verifies the Ed25519 signature + 5-minute replay window and replies `{ "type": 1 }`.
 
+   - **Discord Approver Allowlist (Fail-Closed Required)**: You must set `DISCORD_APPROVER_IDS` (comma-separated Discord user IDs) to allow button approvals. When left empty, signed `PING` checks still succeed, but button approvals are rejected by default. In self-approval blocking mode (`OPSGATE_ALLOW_SELF_APPROVAL=false`), also link each approver's Discord user ID in Admin → **Users & RBAC**.
+
 ---
 
 ## 3. Notion (Summary Reports & Visuals)
@@ -91,7 +93,7 @@ Jira is **outbound-only** and optional (leave empty to stay in Mock mode).
    - `JIRA_EMAIL`: Email address of the Atlassian account that created the token
    - `JIRA_PROJECT_KEY`: Uppercase project key prefix (e.g., `OPS` if your issues look like `OPS-12`)
 
-> OpsGate saves each created Jira ticket to SQLite immediately as it succeeds. If a multi-ticket publish fails midway (e.g., `503` on ticket #2), Outbox retry resumes from the remaining action items only — zero duplicate or orphaned tickets.
+> OpsGate saves each created Jira ticket to SQLite immediately as it succeeds. If a multi-ticket publish fails midway (e.g., `503` on ticket #2), Outbox retry skips already-checkpointed tickets and resumes from the remaining action items only. *(Note: if Jira creates a ticket and the HTTP response itself is lost in transit before reaching OpsGate, a retry can still create a duplicate due to Jira's non-idempotent POST endpoint.)*
 
 ---
 

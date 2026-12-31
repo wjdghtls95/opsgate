@@ -265,6 +265,7 @@ export class AuthService implements OnModuleInit {
         email: user.email,
         name: user.name,
         role: user.role,
+        discordUserId: user.discordUserId,
         createdAt: user.createdAt,
       },
       rawToken: session.rawToken,
@@ -291,6 +292,10 @@ export class AuthService implements OnModuleInit {
 
   updateManagedUserRole(userId: string, role: UserRole): UserPublic {
     return this.users.updateRole(userId, role);
+  }
+
+  updateManagedUserDiscordId(userId: string, discordUserId: string | null): UserPublic {
+    return this.users.updateDiscordUserId(userId, discordUserId);
   }
 
   deleteManagedUser(targetUserId: string, actorUserId: string): UserPublic {

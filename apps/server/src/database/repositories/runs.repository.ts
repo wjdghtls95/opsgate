@@ -7,6 +7,7 @@ import type {
   ApprovalStatus,
   EventSource,
   PublishedLinks,
+  PublishTargets,
   RunRecord,
   RunStatus,
   TriageResult,
@@ -24,6 +25,8 @@ export interface CreateRunInput {
   title: string;
   payloadHash: string;
   dedupeKey?: string;
+  requestedBy?: string | null;
+  publishTargets?: PublishTargets | null;
   status?: RunStatus;
 }
 
@@ -31,6 +34,7 @@ export interface UpdateRunPatch {
   status?: RunStatus;
   payloadHash?: string;
   dedupeKey?: string;
+  publishTargets?: PublishTargets | null;
   triage?: TriageResult;
   analysis?: AnalysisReport;
   published?: PublishedLinks;
@@ -40,8 +44,10 @@ export interface DecideApprovalOptions {
   runId: string;
   decision: ApprovalDecision;
   actor: string;
+  actorId?: string | null;
+  selfApproved?: boolean | null;
   reason?: string;
-  expectedHash?: string;
+  expectedHash: string;
 }
 
 @Injectable()
@@ -87,8 +93,8 @@ export class RunsRepository {
 
     this.sqlite.db
       .prepare(
-        `INSERT INTO runs (id, project_id, source, channel_id, thread_id, title, status, payload_hash, dedupe_key, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, project_id, source, channel_id, thread_id, title, status, payload_hash, dedupe_key, requested_by, publish_targets_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -100,6 +106,8 @@ export class RunsRepository {
         input.status ?? "triaged",
         input.payloadHash,
         input.dedupeKey ?? null,
+        input.requestedBy ?? null,
+        input.publishTargets ? JSON.stringify(input.publishTargets) : null,
         now,
         now,
       );
@@ -132,6 +140,14 @@ export class RunsRepository {
         .run(id);
     }
 
+    const publishTargetsJson =
+      patch.publishTargets !== undefined
+        ? patch.publishTargets
+          ? JSON.stringify(patch.publishTargets)
+          : null
+        : existing.publishTargets
+          ? JSON.stringify(existing.publishTargets)
+          : null;
     const triageJson = patch.triage
       ? JSON.stringify(patch.triage)
       : existing.triage
@@ -152,13 +168,14 @@ export class RunsRepository {
       .prepare(
         `UPDATE runs
          SET status = ?, payload_hash = ?, dedupe_key = COALESCE(?, dedupe_key),
-             triage_json = ?, analysis_json = ?, published_json = ?, updated_at = ?
+             publish_targets_json = ?, triage_json = ?, analysis_json = ?, published_json = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
         patch.status ?? existing.status,
         nextHash,
         patch.dedupeKey ?? null,
+        publishTargetsJson,
         triageJson,
         analysisJson,
         publishedJson,
@@ -215,6 +232,8 @@ export class RunsRepository {
       payloadHash: row.payload_hash,
       status: row.status as ApprovalStatus,
       actor: row.actor ?? null,
+      actorId: row.actor_id ?? null,
+      selfApproved: row.self_approved === null || row.self_approved === undefined ? null : row.self_approved === 1,
       reason: row.reason ?? null,
       decidedAt: row.decided_at ?? null,
       createdAt: row.created_at,
@@ -222,7 +241,7 @@ export class RunsRepository {
   }
 
   decideApproval(options: DecideApprovalOptions): ApprovalRecord {
-    const { runId, decision, actor, reason, expectedHash } = options;
+    const { runId, decision, actor, actorId, selfApproved, reason, expectedHash } = options;
     const run = this.findById(runId);
 
     if (!run) {
@@ -261,12 +280,25 @@ export class RunsRepository {
       });
     }
 
-    if (expectedHash && expectedHash !== latest.payloadHash) {
+    const normalizedExpectedHash = expectedHash?.trim();
+    if (!normalizedExpectedHash) {
+      throw new AppError({
+        code: "APPROVAL_HASH_REQUIRED",
+        httpStatus: 400,
+        layer: "db:approvals",
+        internalMessage: `Missing expectedHash on approval decision for run: ${runId}`,
+        publicMessage: "승인 대상 검증을 위해 expectedHash 전달이 필수입니다",
+        projectId: run.projectId,
+        runId,
+      });
+    }
+
+    if (normalizedExpectedHash !== latest.payloadHash) {
       throw new AppError({
         code: "APPROVAL_HASH_MISMATCH",
         httpStatus: 409,
         layer: "db:approvals",
-        internalMessage: `Hash mismatch: expected=${expectedHash}, ledger=${latest.payloadHash}`,
+        internalMessage: `Hash mismatch: expected=${normalizedExpectedHash}, ledger=${latest.payloadHash}`,
         publicMessage: "승인 대상 내용이 변경되어 해시가 일치하지 않습니다",
         projectId: run.projectId,
         runId,
@@ -298,10 +330,16 @@ export class RunsRepository {
     }
 
     const now = new Date().toISOString();
+    const selfApprovedInt =
+      selfApproved === null || selfApproved === undefined ? null : selfApproved ? 1 : 0;
 
     this.sqlite.db
-      .prepare("UPDATE approvals SET status = ?, actor = ?, reason = ?, decided_at = ? WHERE id = ?")
-      .run(decision, actor, reason?.trim() || null, now, latest.id);
+      .prepare(
+        `UPDATE approvals
+         SET status = ?, actor = ?, actor_id = ?, self_approved = ?, reason = ?, decided_at = ?
+         WHERE id = ?`,
+      )
+      .run(decision, actor, actorId ?? null, selfApprovedInt, reason?.trim() || null, now, latest.id);
 
     this.update(runId, { status: decision });
 
@@ -318,6 +356,8 @@ export class RunsRepository {
       title: row.title,
       status: row.status as RunStatus,
       payloadHash: row.payload_hash,
+      requestedBy: row.requested_by ?? null,
+      publishTargets: row.publish_targets_json ? (JSON.parse(row.publish_targets_json) as PublishTargets) : null,
       triage: row.triage_json ? (JSON.parse(row.triage_json) as TriageResult) : null,
       analysis: row.analysis_json ? (JSON.parse(row.analysis_json) as AnalysisReport) : null,
       published: row.published_json ? (JSON.parse(row.published_json) as PublishedLinks) : null,

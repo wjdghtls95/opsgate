@@ -273,6 +273,17 @@ export function App() {
     });
   }
 
+  async function handleUpdateUserDiscord(userId: string, discordUserId: string | null) {
+    if (!user) {
+      return;
+    }
+
+    await runAction(async () => {
+      await opsgateApi.updateUserDiscordId(userId, discordUserId);
+      await refreshData(user, selectedProjectId);
+    });
+  }
+
   async function handleDeleteUser(target: UserPublic) {
     if (!user) {
       return;
@@ -403,6 +414,7 @@ export function App() {
 
       {tab === "runs" && (
         <RunsTab
+          currentUserId={user.id}
           runs={runs}
           canOperate={canOperate}
           busy={busy}
@@ -426,6 +438,7 @@ export function App() {
           busy={busy}
           onCreateUser={handleCreateUser}
           onChangeRole={handleChangeRole}
+          onUpdateDiscordId={handleUpdateUserDiscord}
           onDeleteUser={handleDeleteUser}
           onChangeOwnPassword={handleChangeOwnPassword}
         />

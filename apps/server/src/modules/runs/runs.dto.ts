@@ -103,10 +103,10 @@ export class ApprovalDecisionDto {
   })
   reason?: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     type: String,
-    example: "a1b2c3d4e5f6...",
-    description: "TOCTOU 변조 방지용 payloadHash (Run 상세의 payloadHash 전달 권장)",
+    example: "a1b2c3d4e5f60708",
+    description: "TOCTOU 변조 방지용 payloadHash (Run 상세의 16자리 hex payloadHash 필수)",
   })
-  expectedHash?: string;
+  expectedHash!: string;
 }

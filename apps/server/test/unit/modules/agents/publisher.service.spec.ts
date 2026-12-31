@@ -80,10 +80,17 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
         channelId: "admin-console",
         threadId: "thread-1",
         title: "서버 장애",
-        payloadHash: "hash-server-outage",
-        status: "approved",
+        payloadHash: "0123456789abcdef",
+        status: "awaiting_approval",
       });
       db.runs.update(run.id, { analysis: report });
+      db.runs.createApprovalLedger(run.id, run.payloadHash);
+      db.runs.decideApproval({
+        runId: run.id,
+        decision: "approved",
+        actor: "owner@opsgate.local",
+        expectedHash: run.payloadHash,
+      });
 
       // First publish: Notion succeeds, Jira #1 (OPS-1) succeeds, Jira #2 throws 503
       await expect(publisher.publish(db.runs.findById(run.id)!, report)).rejects.toThrow(/Jira API 503/);
@@ -187,10 +194,17 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
         channelId: "admin-console",
         threadId: "thread-admin-1",
         title: "결제 프로젝트 발행 테스트",
-        payloadHash: "hash-pay-1",
-        status: "approved",
+        payloadHash: "1111222233334444",
+        status: "awaiting_approval",
       });
-      await publisher.publish(payRun, singleItemReport);
+      db.runs.createApprovalLedger(payRun.id, payRun.payloadHash);
+      db.runs.decideApproval({
+        runId: payRun.id,
+        decision: "approved",
+        actor: "owner@opsgate.local",
+        expectedHash: payRun.payloadHash,
+      });
+      await publisher.publish(db.runs.findById(payRun.id)!, singleItemReport);
 
       // 2. Default project (no overrides) -> falls back to global .env defaults
       const defaultRun = db.runs.create({
@@ -199,10 +213,17 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
         channelId: "admin-console",
         threadId: "thread-admin-2",
         title: "기본 프로젝트 폴백 테스트",
-        payloadHash: "hash-def-1",
-        status: "approved",
+        payloadHash: "5555666677778888",
+        status: "awaiting_approval",
       });
-      await publisher.publish(defaultRun, singleItemReport);
+      db.runs.createApprovalLedger(defaultRun.id, defaultRun.payloadHash);
+      db.runs.decideApproval({
+        runId: defaultRun.id,
+        decision: "approved",
+        actor: "owner@opsgate.local",
+        expectedHash: defaultRun.payloadHash,
+      });
+      await publisher.publish(db.runs.findById(defaultRun.id)!, singleItemReport);
 
       expect(capturedNotionDbs).toEqual(["11111111222222223333333344444444", "global-notion-db"]);
       expect(capturedNotionPropKeys).toEqual([["제목"], ["Name"]]);

@@ -7,6 +7,7 @@ interface UsersTabProps {
   busy: boolean;
   onCreateUser: (input: CreateUserInput) => Promise<boolean>;
   onChangeRole: (userId: string, role: UserRole) => Promise<void>;
+  onUpdateDiscordId: (userId: string, discordUserId: string | null) => Promise<void>;
   onDeleteUser: (user: UserPublic) => Promise<void>;
   onChangeOwnPassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
 }
@@ -17,6 +18,7 @@ export function UsersTab({
   busy,
   onCreateUser,
   onChangeRole,
+  onUpdateDiscordId,
   onDeleteUser,
   onChangeOwnPassword,
 }: UsersTabProps) {
@@ -24,6 +26,7 @@ export function UsersTab({
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>("approver");
+  const [discordDrafts, setDiscordDrafts] = useState<Record<string, string>>({});
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -157,6 +160,7 @@ export function UsersTab({
               <th>이름</th>
               <th>이메일</th>
               <th>권한</th>
+              <th>Discord ID 연결</th>
               <th>권한 변경</th>
               <th>삭제</th>
             </tr>
@@ -164,6 +168,7 @@ export function UsersTab({
           <tbody>
             {users.map((entry) => {
               const isSelf = entry.id === currentUserId;
+              const draftValue = discordDrafts[entry.id] ?? entry.discordUserId ?? "";
 
               return (
                 <tr key={entry.id}>
@@ -173,6 +178,31 @@ export function UsersTab({
                   <td className="muted">{entry.email}</td>
                   <td>
                     <span className={`badge role-${entry.role}`}>{entry.role}</span>
+                  </td>
+                  <td>
+                    <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                      <input
+                        className="input"
+                        style={{ width: 170, padding: "4px 8px", fontSize: 12 }}
+                        placeholder="17~20자리 숫자"
+                        value={draftValue}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setDiscordDrafts((prev) => ({ ...prev, [entry.id]: event.target.value }))
+                        }
+                      />
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const trimmed = draftValue.trim();
+                          void onUpdateDiscordId(entry.id, trimmed ? trimmed : null);
+                        }}
+                      >
+                        저장
+                      </button>
+                    </div>
                   </td>
                   <td>
                     <select

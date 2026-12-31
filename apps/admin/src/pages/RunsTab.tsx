@@ -3,6 +3,7 @@ import type { ApprovalDecision, RunRecord } from "@opsgate/shared";
 import { THREAD_PRESETS } from "../constants/presets";
 
 interface RunsTabProps {
+  currentUserId: string;
   runs: RunRecord[];
   canOperate: boolean;
   busy: boolean;
@@ -10,7 +11,7 @@ interface RunsTabProps {
   onDecision: (run: RunRecord, decision: ApprovalDecision) => Promise<void>;
 }
 
-export function RunsTab({ runs, canOperate, busy, onIngest, onDecision }: RunsTabProps) {
+export function RunsTab({ currentUserId, runs, canOperate, busy, onIngest, onDecision }: RunsTabProps) {
   const [title, setTitle] = useState(THREAD_PRESETS[0].title);
   const [threadText, setThreadText] = useState(THREAD_PRESETS[0].thread);
 
@@ -105,7 +106,77 @@ export function RunsTab({ runs, canOperate, busy, onIngest, onDecision }: RunsTa
                     </span>
                     <span>·</span>
                     <span>해시: {run.payloadHash}</span>
+                    {run.requestedBy && run.requestedBy === currentUserId && (
+                      <>
+                        <span>·</span>
+                        <span className="badge">내 요청</span>
+                      </>
+                    )}
                   </div>
+
+                  {run.publishTargets && (
+                    <div className="row" style={{ marginBottom: 8 }}>
+                      <span className="muted">확정 발행 대상:</span>
+                      <span className="badge">
+                        Notion: {run.publishTargets.notionDatabaseId ?? "Mock / 미설정"}
+                      </span>
+                      <span className="badge">
+                        Jira: {run.publishTargets.jiraProjectKey ?? "Mock / 미설정"}
+                      </span>
+                    </div>
+                  )}
+
+                  {run.analysis.decisions.length > 0 && (
+                    <div style={{ marginBottom: 8 }}>
+                      <div className="muted" style={{ marginBottom: 4 }}>
+                        결정 사항 ({run.analysis.decisions.length})
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {run.analysis.decisions.map((decision, idx) => (
+                          <li key={idx}>{decision}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {run.analysis.actionItems.length > 0 && (
+                    <div style={{ marginBottom: 8 }}>
+                      <div className="muted" style={{ marginBottom: 4 }}>
+                        발행 예정 액션 아이템 / Jira 티켓 ({run.analysis.actionItems.length})
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {run.analysis.actionItems.map((item, idx) => (
+                          <li key={idx} style={{ marginBottom: 4 }}>
+                            <strong>
+                              [{item.priority} / {item.ownerRole}] {item.title}
+                            </strong>
+                            <div className="muted">{item.description}</div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {run.analysis.risks.length > 0 && (
+                    <div style={{ marginBottom: 8 }}>
+                      <div className="muted" style={{ marginBottom: 4 }}>
+                        리스크 & 확인 필요 ({run.analysis.risks.length})
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {run.analysis.risks.map((risk, idx) => (
+                          <li key={idx}>{risk}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {run.approval?.actor && (
+                    <div className="row muted" style={{ marginBottom: 8 }}>
+                      <span>처리자: {run.approval.actor}</span>
+                      {run.approval.selfApproved === true && <span className="badge medium">자기 승인</span>}
+                      {run.approval.reason && <span>· 사유: {run.approval.reason}</span>}
+                    </div>
+                  )}
 
                   <div className="muted" style={{ marginBottom: 6 }}>
                     마스킹된 입력 미리보기:

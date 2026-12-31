@@ -20,6 +20,7 @@ export interface UserRow {
   name: string;
   role: string;
   password_hash: string;
+  discord_user_id: string | null;
   created_at: string;
 }
 
@@ -44,6 +45,8 @@ export interface RunRow {
   status: string;
   payload_hash: string;
   dedupe_key: string | null;
+  requested_by: string | null;
+  publish_targets_json: string | null;
   triage_json: string | null;
   analysis_json: string | null;
   published_json: string | null;
@@ -57,6 +60,8 @@ export interface ApprovalRow {
   payload_hash: string;
   status: string;
   actor: string | null;
+  actor_id: string | null;
+  self_approved: number | null;
   reason: string | null;
   decided_at: string | null;
   created_at: string;

@@ -97,6 +97,12 @@ export const AnalysisReportSchema = z.object({
 });
 export type AnalysisReport = z.infer<typeof AnalysisReportSchema>;
 
+export const PublishTargetsSchema = z.object({
+  notionDatabaseId: z.string().nullable(),
+  jiraProjectKey: z.string().nullable(),
+});
+export type PublishTargets = z.infer<typeof PublishTargetsSchema>;
+
 export const PublishedLinksSchema = z.object({
   notionUrl: z.string().optional(),
   jiraKeys: z.array(z.string()).default([]),
@@ -111,7 +117,10 @@ export type ApprovalDecision = z.infer<typeof ApprovalDecisionSchema>;
 export const ApprovalDecisionInputSchema = z.object({
   decision: ApprovalDecisionSchema,
   reason: z.string().max(500).optional(),
-  expectedHash: z.string().max(64).optional(),
+  expectedHash: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{16}$/, "expectedHash는 16자리 hex 해시여야 합니다"),
 });
 export type ApprovalDecisionInput = z.infer<typeof ApprovalDecisionInputSchema>;
 
@@ -123,6 +132,8 @@ export interface ApprovalRecord {
   payloadHash: string;
   status: ApprovalStatus;
   actor: string | null;
+  actorId: string | null;
+  selfApproved: boolean | null;
   reason: string | null;
   decidedAt: string | null;
   createdAt: string;
@@ -137,6 +148,8 @@ export interface RunRecord {
   title: string;
   status: RunStatus;
   payloadHash: string;
+  requestedBy: string | null;
+  publishTargets: PublishTargets | null;
   triage: TriageResult | null;
   analysis: AnalysisReport | null;
   published: PublishedLinks | null;
