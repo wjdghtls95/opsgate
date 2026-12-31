@@ -1,9 +1,12 @@
 import type {
   ApprovalDecision,
   ConnectorCheckTarget,
+  CreateGuardrailInput,
   CreateProjectInput,
+  CreateResolutionInput,
   CreateUserInput,
   InitialSetupInput,
+  SupersedeGuardrailInput,
   ThreadMessageInput,
   UserRole,
 } from "@opsgate/shared";
@@ -14,11 +17,15 @@ import type {
   ConnectorsResponse,
   ErrorLogResponse,
   ErrorLogsListResponse,
+  GuardrailExportResponse,
+  GuardrailResponse,
+  GuardrailsListResponse,
   LogoutResponse,
   OutboxListResponse,
   OutboxRetryResponse,
   ProjectResponse,
   ProjectsListResponse,
+  RecordResolutionResponse,
   RunResponse,
   RunsListResponse,
   SetupStatusResponse,
@@ -128,5 +135,40 @@ export const opsgateApi = {
     apiJson<LogoutResponse>("/api/auth/password", {
       method: "PATCH",
       body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
+  listGuardrails: (projectId: string) =>
+    apiJson<GuardrailsListResponse>(`/api/guardrails?projectId=${encodeURIComponent(projectId)}`),
+
+  createGuardrail: (input: CreateGuardrailInput) =>
+    apiJson<GuardrailResponse>("/api/guardrails", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  activateGuardrail: (id: string) =>
+    apiJson<GuardrailResponse>(`/api/guardrails/${id}/activate`, { method: "POST" }),
+
+  retireGuardrail: (id: string, reason: string) =>
+    apiJson<GuardrailResponse>(`/api/guardrails/${id}/retire`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  supersedeGuardrail: (id: string, input: SupersedeGuardrailInput) =>
+    apiJson<GuardrailResponse>(`/api/guardrails/${id}/supersede`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  exportGuardrailsMarkdown: (projectId: string, includeSecurity = false) =>
+    apiJson<GuardrailExportResponse>(
+      `/api/guardrails/export?projectId=${encodeURIComponent(projectId)}&includeSecurity=${includeSecurity ? "true" : "false"}`,
+    ),
+
+  recordResolution: (runId: string, input: CreateResolutionInput) =>
+    apiJson<RecordResolutionResponse>(`/api/guardrails/resolutions/${runId}`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 };

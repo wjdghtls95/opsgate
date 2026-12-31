@@ -9,6 +9,7 @@ import { IntegrationsModule, type IntegrationsModuleOptions } from "./integratio
 import { AgentsModule } from "./modules/agents/agents.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { ErrorsModule } from "./modules/errors/errors.module.js";
+import { GuardrailsModule } from "./modules/guardrails/guardrails.module.js";
 import { OutboxModule } from "./modules/outbox/outbox.module.js";
 import { ProjectsModule } from "./modules/projects/projects.module.js";
 import { RunsModule } from "./modules/runs/runs.module.js";
@@ -38,6 +39,7 @@ export class AppModule {
         AuthModule,
         ProjectsModule,
         ErrorsModule,
+        GuardrailsModule,
         AgentsModule,
         RunsModule,
         OutboxModule.forRoot(options.outboxBackoffMs),

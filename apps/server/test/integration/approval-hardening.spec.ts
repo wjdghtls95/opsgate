@@ -10,7 +10,7 @@ import { loadConfig } from "../../src/config/config.loader.js";
 import { ConfigService } from "../../src/config/config.service.js";
 import { OutboxRepository } from "../../src/database/repositories/outbox.repository.js";
 import { RunsRepository } from "../../src/database/repositories/runs.repository.js";
-import { SqliteClientService } from "../../src/database/sqlite-client.service.js";
+import { LATEST_SCHEMA_VERSION, SqliteClientService } from "../../src/database/sqlite-client.service.js";
 import { OpsGateOrchestrator } from "../../src/modules/agents/orchestrator.service.js";
 import { OutboxWorker } from "../../src/modules/outbox/outbox.worker.js";
 import { createTestApp, extractCookieHeader } from "../helpers/test-app.factory.js";
@@ -93,7 +93,7 @@ describe("Integration: Part A Approval Hardening, Migrations & Self-Approval Pol
       const sqlite = new SqliteClientService(configService);
 
       try {
-        expect(sqlite.getSchemaVersion()).toBe(1);
+        expect(sqlite.getSchemaVersion()).toBe(LATEST_SCHEMA_VERSION);
 
         // Pre-migration backup file must exist
         const backups = readdirSync(tempDir).filter((name) => name.includes(".bak-v0-"));

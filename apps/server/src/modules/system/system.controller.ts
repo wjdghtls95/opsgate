@@ -31,7 +31,7 @@ export class SystemController {
   }
 
   @Get("connectors")
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiCookieAuth()
   @ApiQuery({
     name: "target",
@@ -72,7 +72,7 @@ export class SystemController {
   }
 
   @Get("pricing-rules")
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiCookieAuth()
   @ApiOperation({ summary: "비용·공수 추정용 기준 단가표 조회" })
   listPricingRules() {

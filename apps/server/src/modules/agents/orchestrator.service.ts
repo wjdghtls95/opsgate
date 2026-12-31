@@ -11,6 +11,7 @@ import { AppError } from "../../common/errors/app.error.js";
 import { computePayloadHash } from "../../common/utils/crypto.util.js";
 import { computePublishHash } from "../../common/utils/publish-hash.util.js";
 import { ConfigService } from "../../config/config.service.js";
+import { GuardrailsRepository } from "../../database/repositories/guardrails.repository.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { ProjectsRepository } from "../../database/repositories/projects.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
@@ -40,6 +41,7 @@ export class OpsGateOrchestrator {
     @Inject(RunsRepository) private readonly runs: RunsRepository,
     @Inject(ProjectsRepository) private readonly projects: ProjectsRepository,
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
+    @Inject(GuardrailsRepository) private readonly guardrails: GuardrailsRepository,
     @Inject(TriageAgent) private readonly triage: TriageAgent,
     @Inject(AnalystAgent) private readonly analyst: AnalystAgent,
     @Inject(VisualizerAgent) private readonly visualizer: VisualizerAgent,
@@ -75,8 +77,9 @@ export class OpsGateOrchestrator {
       status: "triaged",
     });
 
+    const activeGuardrails = this.guardrails.listActiveForPrompt(run.projectId, triageResult.category);
     const visual = this.visualizer.run(input, triageResult);
-    const analysis = await this.analyst.run(input, triageResult, visual);
+    const analysis = await this.analyst.run(input, triageResult, visual, run.id, activeGuardrails);
 
     const project = this.projects.findById(run.projectId);
     const publishTargets: PublishTargets = {
@@ -95,6 +98,7 @@ export class OpsGateOrchestrator {
       triage: triageResult,
       analysis,
       publishTargets,
+      appliedGuardrailIds: activeGuardrails.map((rule) => rule.id),
       payloadHash: publishHash,
     });
 

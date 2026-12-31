@@ -183,6 +183,13 @@ body {
   font-size: 12px;
   overflow-x: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
 }
 
 table {
@@ -191,12 +198,26 @@ table {
   font-size: 13px;
 }
 
+.errors-table {
+  table-layout: fixed;
+  min-width: 780px;
+}
+
 th,
 td {
   text-align: left;
   padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.error-message-text {
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .login-box {
@@ -289,6 +310,11 @@ td {
 .badge.role-approver {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.badge.role-developer {
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .badge.role-viewer {

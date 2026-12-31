@@ -150,6 +150,7 @@ export interface RunRecord {
   payloadHash: string;
   requestedBy: string | null;
   publishTargets: PublishTargets | null;
+  appliedGuardrailIds: string[];
   triage: TriageResult | null;
   analysis: AnalysisReport | null;
   published: PublishedLinks | null;

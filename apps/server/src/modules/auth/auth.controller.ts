@@ -86,7 +86,7 @@ export class AuthController {
   }
 
   @Get("me")
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiCookieAuth()
   @ApiOperation({ summary: "현재 로그인된 사용자와 권한 조회" })
   me(@Req() req: AuthenticatedRequest) {

@@ -2,10 +2,13 @@ import type {
   ConnectorCheckResult,
   ConnectorStatus,
   ErrorLogRecord,
+  GuardrailExportResult,
+  GuardrailRecord,
   OutboxBatchSummary,
   OutboxJob,
   ProjectRecord,
   RunRecord,
+  RunResolutionRecord,
   UserPublic,
 } from "@opsgate/shared";
 
@@ -69,4 +72,19 @@ export interface ErrorLogResponse {
   errorLog: ErrorLogRecord;
 }
 
-export type AdminTabKey = "runs" | "errors" | "users" | "outbox";
+export interface GuardrailsListResponse {
+  guardrails: GuardrailRecord[];
+}
+
+export interface GuardrailResponse {
+  guardrail: GuardrailRecord;
+}
+
+export interface RecordResolutionResponse {
+  resolution: RunResolutionRecord;
+  draft: GuardrailRecord | null;
+}
+
+export type GuardrailExportResponse = GuardrailExportResult;
+
+export type AdminTabKey = "runs" | "guardrails" | "errors" | "users" | "outbox";

@@ -35,6 +35,7 @@ export interface UpdateRunPatch {
   payloadHash?: string;
   dedupeKey?: string;
   publishTargets?: PublishTargets | null;
+  appliedGuardrailIds?: string[];
   triage?: TriageResult;
   analysis?: AnalysisReport;
   published?: PublishedLinks;
@@ -65,12 +66,24 @@ export class RunsRepository {
     return row ? this.mapRun(row) : null;
   }
 
-  searchHistory(projectId: string, keyword: string, limit = 5): RunRecord[] {
-    const rows = this.sqlite.db
-      .prepare(
-        "SELECT * FROM runs WHERE project_id = ? AND (title LIKE ? OR triage_json LIKE ?) ORDER BY created_at DESC LIMIT ?",
-      )
-      .all(projectId, `%${keyword}%`, `%${keyword}%`, limit) as unknown as RunRow[];
+  searchHistory(projectId: string, keyword: string, limit = 5, excludeRunId?: string): RunRecord[] {
+    const rows = excludeRunId
+      ? (this.sqlite.db
+          .prepare(
+            `SELECT * FROM runs
+             WHERE project_id = ? AND status = 'published' AND id != ?
+               AND (title LIKE ? OR triage_json LIKE ?)
+             ORDER BY created_at DESC LIMIT ?`,
+          )
+          .all(projectId, excludeRunId, `%${keyword}%`, `%${keyword}%`, limit) as unknown as RunRow[])
+      : (this.sqlite.db
+          .prepare(
+            `SELECT * FROM runs
+             WHERE project_id = ? AND status = 'published'
+               AND (title LIKE ? OR triage_json LIKE ?)
+             ORDER BY created_at DESC LIMIT ?`,
+          )
+          .all(projectId, `%${keyword}%`, `%${keyword}%`, limit) as unknown as RunRow[]);
 
     return rows.map((row) => this.mapRun(row));
   }
@@ -148,6 +161,12 @@ export class RunsRepository {
         : existing.publishTargets
           ? JSON.stringify(existing.publishTargets)
           : null;
+    const appliedGuardrailIdsJson =
+      patch.appliedGuardrailIds !== undefined
+        ? JSON.stringify(patch.appliedGuardrailIds)
+        : existing.appliedGuardrailIds.length > 0
+          ? JSON.stringify(existing.appliedGuardrailIds)
+          : null;
     const triageJson = patch.triage
       ? JSON.stringify(patch.triage)
       : existing.triage
@@ -168,7 +187,8 @@ export class RunsRepository {
       .prepare(
         `UPDATE runs
          SET status = ?, payload_hash = ?, dedupe_key = COALESCE(?, dedupe_key),
-             publish_targets_json = ?, triage_json = ?, analysis_json = ?, published_json = ?, updated_at = ?
+             publish_targets_json = ?, applied_guardrail_ids_json = ?,
+             triage_json = ?, analysis_json = ?, published_json = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -176,6 +196,7 @@ export class RunsRepository {
         nextHash,
         patch.dedupeKey ?? null,
         publishTargetsJson,
+        appliedGuardrailIdsJson,
         triageJson,
         analysisJson,
         publishedJson,
@@ -358,6 +379,7 @@ export class RunsRepository {
       payloadHash: row.payload_hash,
       requestedBy: row.requested_by ?? null,
       publishTargets: row.publish_targets_json ? (JSON.parse(row.publish_targets_json) as PublishTargets) : null,
+      appliedGuardrailIds: row.applied_guardrail_ids_json ? (JSON.parse(row.applied_guardrail_ids_json) as string[]) : [],
       triage: row.triage_json ? (JSON.parse(row.triage_json) as TriageResult) : null,
       analysis: row.analysis_json ? (JSON.parse(row.analysis_json) as AnalysisReport) : null,
       published: row.published_json ? (JSON.parse(row.published_json) as PublishedLinks) : null,

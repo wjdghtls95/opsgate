@@ -8,7 +8,7 @@ import { ConfigService } from "../config/config.service.js";
 import type { OpsGateConfig } from "../config/config.types.js";
 import { DEFAULT_PRICING_RULES } from "./pricing-rules.seed.js";
 
-export const LATEST_SCHEMA_VERSION = 1;
+export const LATEST_SCHEMA_VERSION = 2;
 
 interface TableColumnInfoRow {
   name: string;
@@ -252,6 +252,10 @@ export class SqliteClientService implements OnModuleDestroy {
     if (currentVersion < 1) {
       this.applyMigrationV1(config);
     }
+
+    if (currentVersion < 2) {
+      this.applyMigrationV2();
+    }
   }
 
   private applyMigrationV1(config: OpsGateConfig): void {
@@ -335,6 +339,74 @@ export class SqliteClientService implements OnModuleDestroy {
       }
 
       this.db.exec("PRAGMA user_version = 1;");
+    });
+  }
+
+  private applyMigrationV2(): void {
+    this.transaction(() => {
+      if (!this.hasColumn("runs", "applied_guardrail_ids_json")) {
+        this.db.exec("ALTER TABLE runs ADD COLUMN applied_guardrail_ids_json TEXT;");
+      }
+
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS run_resolutions (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+          root_cause TEXT NOT NULL,
+          fix_summary TEXT NOT NULL,
+          evidence_url TEXT,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS guardrails (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+          source_run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
+          category TEXT NOT NULL,
+          rule_text TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          decided_by TEXT,
+          decided_at TEXT,
+          review_days INTEGER NOT NULL DEFAULT 90,
+          review_at TEXT NOT NULL,
+          supersedes_id TEXT REFERENCES guardrails(id) ON DELETE SET NULL,
+          retired_by TEXT,
+          retired_at TEXT,
+          retired_reason TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_guardrails_project_hash_draft
+          ON guardrails(project_id, content_hash)
+          WHERE status = 'draft';
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_guardrails_project_hash_active
+          ON guardrails(project_id, content_hash)
+          WHERE status = 'active';
+
+        CREATE INDEX IF NOT EXISTS idx_guardrails_project_cat_status
+          ON guardrails(project_id, category, status, review_at);
+      `);
+
+      // Idempotent column backfill in case an existing dev DB had an earlier pre-release guardrails table
+      if (!this.hasColumn("guardrails", "review_days")) {
+        this.db.exec("ALTER TABLE guardrails ADD COLUMN review_days INTEGER NOT NULL DEFAULT 90;");
+      }
+      if (!this.hasColumn("guardrails", "retired_by")) {
+        this.db.exec("ALTER TABLE guardrails ADD COLUMN retired_by TEXT;");
+      }
+      if (!this.hasColumn("guardrails", "retired_at")) {
+        this.db.exec("ALTER TABLE guardrails ADD COLUMN retired_at TEXT;");
+      }
+      this.db.exec("DROP INDEX IF EXISTS idx_guardrails_project_hash_live;");
+
+      this.db.exec("PRAGMA user_version = 2;");
     });
   }
 

@@ -19,7 +19,7 @@ export class RunsController {
   ) {}
 
   @Get()
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiQuery({
     name: "projectId",
     required: false,
@@ -32,7 +32,7 @@ export class RunsController {
   }
 
   @Get(":id")
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiParam({ name: "id", description: "조회할 실행(Run) ID", example: "run_example" })
   @ApiOperation({ summary: "단건 실행 상세 및 승인 원장 조회" })
   getRun(@Param("id") id: string) {

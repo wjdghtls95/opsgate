@@ -1,19 +1,35 @@
 import { useState, type FormEvent } from "react";
-import type { ApprovalDecision, RunRecord } from "@opsgate/shared";
+import type { ApprovalDecision, CreateResolutionInput, RunRecord } from "@opsgate/shared";
 import { THREAD_PRESETS } from "../constants/presets";
 
 interface RunsTabProps {
   currentUserId: string;
   runs: RunRecord[];
   canOperate: boolean;
+  canRecordResolution: boolean;
   busy: boolean;
   onIngest: (title: string, threadText: string) => Promise<void>;
   onDecision: (run: RunRecord, decision: ApprovalDecision) => Promise<void>;
+  onRecordResolution: (runId: string, input: CreateResolutionInput) => Promise<boolean>;
 }
 
-export function RunsTab({ currentUserId, runs, canOperate, busy, onIngest, onDecision }: RunsTabProps) {
+export function RunsTab({
+  currentUserId,
+  runs,
+  canOperate,
+  canRecordResolution,
+  busy,
+  onIngest,
+  onDecision,
+  onRecordResolution,
+}: RunsTabProps) {
   const [title, setTitle] = useState(THREAD_PRESETS[0].title);
   const [threadText, setThreadText] = useState(THREAD_PRESETS[0].thread);
+  const [resolvingRunId, setResolvingRunId] = useState<string | null>(null);
+  const [rootCause, setRootCause] = useState("");
+  const [fixSummary, setFixSummary] = useState("");
+  const [evidenceUrl, setEvidenceUrl] = useState("");
+  const [generateDraft, setGenerateDraft] = useState(true);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -110,6 +126,12 @@ export function RunsTab({ currentUserId, runs, canOperate, busy, onIngest, onDec
                       <>
                         <span>·</span>
                         <span className="badge">내 요청</span>
+                      </>
+                    )}
+                    {run.appliedGuardrailIds.length > 0 && (
+                      <>
+                        <span>·</span>
+                        <span className="badge live">재발 방지 규칙 {run.appliedGuardrailIds.length}건 적용</span>
                       </>
                     )}
                   </div>
@@ -235,6 +257,92 @@ export function RunsTab({ currentUserId, runs, canOperate, busy, onIngest, onDec
                   <button className="btn danger" disabled={busy} onClick={() => void onDecision(run, "rejected")}>
                     거부
                   </button>
+                </div>
+              )}
+
+              {canRecordResolution && run.status === "published" && (
+                <div style={{ marginTop: 10 }}>
+                  {resolvingRunId !== run.id ? (
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setResolvingRunId(run.id);
+                        setRootCause("");
+                        setFixSummary("");
+                        setEvidenceUrl("");
+                        setGenerateDraft(true);
+                      }}
+                    >
+                      해결 기록 남기기 & 재발 방지 규칙 초안 생성
+                    </button>
+                  ) : (
+                    <form
+                      className="project-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void onRecordResolution(run.id, {
+                          rootCause: rootCause.trim(),
+                          fixSummary: fixSummary.trim(),
+                          evidenceUrl: evidenceUrl.trim() || undefined,
+                          generateDraft,
+                        }).then((ok) => {
+                          if (ok) {
+                            setResolvingRunId(null);
+                          }
+                        });
+                      }}
+                    >
+                      <div className="form-field-row">
+                        <label>근본 원인 (최소 5자)</label>
+                        <input
+                          className="input"
+                          minLength={5}
+                          placeholder="예: 외부 결제 웹훅 타임아웃이 3초로 짧아 지연 시 실패"
+                          value={rootCause}
+                          onChange={(event) => setRootCause(event.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="form-field-row">
+                        <label>적용한 조치 (최소 5자)</label>
+                        <input
+                          className="input"
+                          minLength={5}
+                          placeholder="예: 타임아웃 10초 상향 및 멱등성 키 기반 재시도 적용"
+                          value={fixSummary}
+                          onChange={(event) => setFixSummary(event.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="form-field-row">
+                        <label>근거 링크 (선택)</label>
+                        <input
+                          className="input"
+                          placeholder="https://github.com/..."
+                          value={evidenceUrl}
+                          onChange={(event) => setEvidenceUrl(event.target.value)}
+                        />
+                      </div>
+                      <div className="form-field-actions">
+                        <label className="row muted" style={{ fontSize: 12, marginRight: "auto" }}>
+                          <input
+                            type="checkbox"
+                            checked={generateDraft}
+                            onChange={(event) => setGenerateDraft(event.target.checked)}
+                          />
+                          <span>AI 규칙 초안 자동 생성</span>
+                        </label>
+                        <button className="btn" type="button" onClick={() => setResolvingRunId(null)}>
+                          취소
+                        </button>
+                        <button className="btn primary" type="submit" disabled={busy}>
+                          저장
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               )}
             </article>

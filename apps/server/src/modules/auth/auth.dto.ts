@@ -59,7 +59,7 @@ export class CreateUserDto {
 
   @ApiProperty({
     type: String,
-    enum: ["owner", "approver", "viewer"],
+    enum: ["owner", "approver", "developer", "viewer"],
     example: "approver",
     description: "부여할 RBAC 권한",
   })
@@ -69,7 +69,7 @@ export class CreateUserDto {
 export class UpdateUserRoleDto {
   @ApiProperty({
     type: String,
-    enum: ["owner", "approver", "viewer"],
+    enum: ["owner", "approver", "developer", "viewer"],
     example: "approver",
     description: "변경할 RBAC 권한",
   })

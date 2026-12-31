@@ -4,9 +4,12 @@ import type {
   ConnectorCheckResult,
   ConnectorName,
   ConnectorStatus,
+  CreateGuardrailInput,
   CreateProjectInput,
+  CreateResolutionInput,
   CreateUserInput,
   ErrorLogRecord,
+  GuardrailRecord,
   InitialSetupInput,
   OutboxJob,
   ProjectRecord,
@@ -20,6 +23,7 @@ import { ConnectorCards } from "./components/ConnectorCards";
 import { HeaderBar } from "./components/HeaderBar";
 import { ProjectSelector } from "./components/ProjectSelector";
 import { ErrorsTab } from "./pages/ErrorsTab";
+import { GuardrailsTab } from "./pages/GuardrailsTab";
 import { LoginPage } from "./pages/LoginPage";
 import { OutboxTab } from "./pages/OutboxTab";
 import { RunsTab } from "./pages/RunsTab";
@@ -46,6 +50,7 @@ export function App() {
   >({});
   const [checkingConnector, setCheckingConnector] = useState<ConnectorName | null>(null);
   const [runs, setRuns] = useState<RunRecord[]>([]);
+  const [guardrails, setGuardrails] = useState<GuardrailRecord[]>([]);
   const [outbox, setOutbox] = useState<OutboxJob[]>([]);
   const [errors, setErrors] = useState<ErrorLogRecord[]>([]);
   const [users, setUsers] = useState<UserPublic[]>([]);
@@ -54,17 +59,19 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const refreshData = useCallback(async (activeUser: UserPublic, projectId: string) => {
-    const [projectsRes, connectorsRes, runsRes, outboxRes] = await Promise.all([
+    const [projectsRes, connectorsRes, runsRes, outboxRes, guardrailsRes] = await Promise.all([
       opsgateApi.listProjects(),
       opsgateApi.listConnectors(),
       opsgateApi.listRuns(projectId),
       opsgateApi.listOutbox(projectId),
+      opsgateApi.listGuardrails(projectId),
     ]);
 
     setProjects(projectsRes.projects ?? []);
     setConnectors(connectorsRes.connectors ?? []);
     setRuns(runsRes.runs ?? []);
     setOutbox(outboxRes.jobs ?? []);
+    setGuardrails(guardrailsRes.guardrails ?? []);
 
     if (activeUser.role === "owner" || activeUser.role === "approver") {
       const errorsRes = await opsgateApi.listErrorLogs();
@@ -284,6 +291,128 @@ export function App() {
     });
   }
 
+  async function handleRecordResolution(runId: string, input: CreateResolutionInput): Promise<boolean> {
+    if (!user) {
+      return false;
+    }
+
+    const ok = await runAction(async () => {
+      await opsgateApi.recordResolution(runId, input);
+      await refreshData(user, selectedProjectId);
+      return true;
+    });
+
+    return Boolean(ok);
+  }
+
+  async function handleCreateGuardrail(input: CreateGuardrailInput): Promise<boolean> {
+    if (!user) {
+      return false;
+    }
+
+    const ok = await runAction(async () => {
+      await opsgateApi.createGuardrail(input);
+      await refreshData(user, selectedProjectId);
+      return true;
+    });
+
+    return Boolean(ok);
+  }
+
+  async function handleActivateGuardrail(id: string) {
+    if (!user) {
+      return;
+    }
+
+    await runAction(async () => {
+      await opsgateApi.activateGuardrail(id);
+      await refreshData(user, selectedProjectId);
+    });
+  }
+
+  async function handleRetireGuardrail(id: string, reason: string) {
+    if (!user) {
+      return;
+    }
+
+    await runAction(async () => {
+      await opsgateApi.retireGuardrail(id, reason);
+      await refreshData(user, selectedProjectId);
+    });
+  }
+
+  async function handleSupersedeGuardrail(id: string, ruleText: string) {
+    if (!user) {
+      return;
+    }
+
+    await runAction(async () => {
+      await opsgateApi.supersedeGuardrail(id, { ruleText, reviewDays: 90 });
+      await refreshData(user, selectedProjectId);
+    });
+  }
+
+  async function handleExportGuardrails(includeSecurity: boolean) {
+    if (!user) {
+      return;
+    }
+
+    await runAction(async () => {
+      const exported = await opsgateApi.exportGuardrailsMarkdown(selectedProjectId, includeSecurity);
+
+      // Prefer File System Access API so users can directly overwrite an existing OPS_GUARDRAILS.md
+      // instead of accumulating browser download duplicates like `OPS_GUARDRAILS (1).md`.
+      const pickerHost = window as Window & {
+        showSaveFilePicker?: (options?: {
+          suggestedName?: string;
+          types?: Array<{ description?: string; accept: Record<string, string[]> }>;
+        }) => Promise<{
+          createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
+        }>;
+      };
+
+      if (typeof pickerHost.showSaveFilePicker === "function") {
+        try {
+          const handle = await pickerHost.showSaveFilePicker({
+            suggestedName: exported.filename,
+            types: [{ description: "Markdown", accept: { "text/markdown": [".md"] } }],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(exported.markdown);
+          await writable.close();
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
+          // Fall back to standard browser download if picker is unavailable in embedded webview
+        }
+      }
+
+      const blob = new Blob([exported.markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = exported.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  async function handleCopyGuardrails(includeSecurity: boolean): Promise<boolean> {
+    if (!user) {
+      return false;
+    }
+
+    const ok = await runAction(async () => {
+      const exported = await opsgateApi.exportGuardrailsMarkdown(selectedProjectId, includeSecurity);
+      await navigator.clipboard.writeText(exported.markdown);
+      return true;
+    });
+
+    return Boolean(ok);
+  }
+
   async function handleDeleteUser(target: UserPublic) {
     if (!user) {
       return;
@@ -358,8 +487,10 @@ export function App() {
   }
 
   const canOperate = user.role === "owner" || user.role === "approver";
+  const canManageGuardrails = user.role === "owner" || user.role === "developer";
   const isOwner = user.role === "owner";
   const unresolvedErrors = errors.filter((entry) => !entry.resolved).length;
+  const activeGuardrailCount = guardrails.filter((g) => g.status === "active" && !g.isExpired).length;
 
   return (
     <div className="page">
@@ -391,6 +522,9 @@ export function App() {
         <button className={`tab ${tab === "runs" ? "active" : ""}`} onClick={() => setTab("runs")}>
           실행 & 승인 원장 ({runs.length})
         </button>
+        <button className={`tab ${tab === "guardrails" ? "active" : ""}`} onClick={() => setTab("guardrails")}>
+          재발 방지 규칙 ({activeGuardrailCount})
+        </button>
         {canOperate && (
           <button className={`tab ${tab === "errors" ? "active" : ""}`} onClick={() => setTab("errors")}>
             에러 진단 ({unresolvedErrors} 미해결)
@@ -417,9 +551,28 @@ export function App() {
           currentUserId={user.id}
           runs={runs}
           canOperate={canOperate}
+          canRecordResolution={canManageGuardrails}
           busy={busy}
           onIngest={handleIngest}
           onDecision={handleDecision}
+          onRecordResolution={handleRecordResolution}
+        />
+      )}
+
+      {tab === "guardrails" && (
+        <GuardrailsTab
+          projectId={selectedProjectId}
+          projectSlug={projects.find((p) => p.id === selectedProjectId)?.slug ?? "default"}
+          guardrails={guardrails}
+          canDraft={canManageGuardrails}
+          isOwner={isOwner}
+          busy={busy}
+          onCreateDraft={handleCreateGuardrail}
+          onActivate={handleActivateGuardrail}
+          onRetire={handleRetireGuardrail}
+          onSupersede={handleSupersedeGuardrail}
+          onExportMarkdown={handleExportGuardrails}
+          onCopyMarkdown={handleCopyGuardrails}
         />
       )}
 

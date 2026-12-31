@@ -14,7 +14,7 @@ export class OutboxController {
   ) {}
 
   @Get()
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiQuery({
     name: "projectId",
     required: false,

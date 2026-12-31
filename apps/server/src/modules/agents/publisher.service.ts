@@ -159,11 +159,15 @@ export class PublisherService {
         renewLease();
       }
 
+      const jiraLinksMarkdown = jiraKeys
+        .map((key, idx) => (jiraUrls[idx] ? `[${key}](${jiraUrls[idx]})` : key))
+        .join(", ");
+
       const summaryMessage = [
         `✅ **[OpsGate 등록 완료]** ${latestRun.title}`,
         `- Project: \`${latestRun.projectId}\` | Run: \`${latestRun.id}\` | 분류: \`${latestRun.triage?.category ?? "general"}\``,
         `- Notion 문서: ${notionUrl}`,
-        jiraKeys.length > 0 ? `- Jira 티켓: ${jiraKeys.join(", ")}` : "",
+        jiraKeys.length > 0 ? `- Jira 티켓: ${jiraLinksMarkdown}` : "",
       ]
         .filter(Boolean)
         .join("\n");

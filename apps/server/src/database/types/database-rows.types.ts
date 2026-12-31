@@ -47,6 +47,7 @@ export interface RunRow {
   dedupe_key: string | null;
   requested_by: string | null;
   publish_targets_json: string | null;
+  applied_guardrail_ids_json: string | null;
   triage_json: string | null;
   analysis_json: string | null;
   published_json: string | null;
@@ -97,4 +98,37 @@ export interface ErrorLogRow {
   request_path: string | null;
   resolved: number;
   created_at: string;
+}
+
+export interface RunResolutionRow {
+  id: string;
+  run_id: string;
+  project_id: string;
+  root_cause: string;
+  fix_summary: string;
+  evidence_url: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GuardrailRow {
+  id: string;
+  project_id: string;
+  source_run_id: string | null;
+  category: string;
+  rule_text: string;
+  content_hash: string;
+  status: string;
+  created_by: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  review_days: number;
+  review_at: string;
+  supersedes_id: string | null;
+  retired_by: string | null;
+  retired_at: string | null;
+  retired_reason: string | null;
+  created_at: string;
+  updated_at: string;
 }

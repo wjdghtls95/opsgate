@@ -1,5 +1,6 @@
 import { Global, Module } from "@nestjs/common";
 import { ErrorLogsRepository } from "./repositories/error-logs.repository.js";
+import { GuardrailsRepository } from "./repositories/guardrails.repository.js";
 import { OutboxRepository } from "./repositories/outbox.repository.js";
 import { PricingRulesRepository } from "./repositories/pricing-rules.repository.js";
 import { ProjectsRepository } from "./repositories/projects.repository.js";
@@ -16,6 +17,7 @@ const REPOSITORIES = [
   RunsRepository,
   OutboxRepository,
   ErrorLogsRepository,
+  GuardrailsRepository,
 ];
 
 @Global()

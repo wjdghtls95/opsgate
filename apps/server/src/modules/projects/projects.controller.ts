@@ -15,7 +15,7 @@ export class ProjectsController {
   constructor(@Inject(ProjectsRepository) private readonly projects: ProjectsRepository) {}
 
   @Get()
-  @Roles("owner", "approver", "viewer")
+  @Roles("owner", "approver", "developer", "viewer")
   @ApiOperation({ summary: "등록된 프로젝트 목록 조회 (멀티 프로젝트 격리)" })
   list() {
     return { projects: this.projects.list() };

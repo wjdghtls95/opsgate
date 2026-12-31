@@ -6,6 +6,7 @@ import request, { type Response as SupertestResponse } from "supertest";
 import { AppModule } from "../../src/app.module.js";
 import { configureOpsGateApp } from "../../src/bootstrap/configure-app.js";
 import { loadConfig } from "../../src/config/config.loader.js";
+import type { LlmProvider } from "../../src/integrations/integrations.types.js";
 import { MockMessengerAdapter } from "../../src/integrations/mock/mock.adapters.js";
 import { FaultInjectableDocsAdapter, FaultInjectableTrackerAdapter } from "./fault-adapters.js";
 
@@ -78,7 +79,10 @@ export function collectRegisteredRoutes(app: INestApplication): RegisteredRoute[
   return routes;
 }
 
-export async function createTestApp(envOverrides: Partial<NodeJS.ProcessEnv> = {}): Promise<TestAppContext> {
+export async function createTestApp(
+  envOverrides: Partial<NodeJS.ProcessEnv> = {},
+  customDeps: { llm?: LlmProvider } = {},
+): Promise<TestAppContext> {
   const bootstrapEmail = "owner@opsgate.local";
   const bootstrapPassword = "OwnerPass!2026Strong";
 
@@ -106,6 +110,7 @@ export async function createTestApp(envOverrides: Partial<NodeJS.ProcessEnv> = {
       docs: docsAdapter,
       messenger: messengerAdapter,
       tracker: trackerAdapter,
+      llm: customDeps.llm,
       outboxBackoffMs: 0,
     }),
     { bodyParser: false, logger: false },

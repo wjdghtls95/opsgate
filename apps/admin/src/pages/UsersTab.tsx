@@ -105,8 +105,9 @@ export function UsersTab({
               value={role}
               onChange={(event) => setRole(event.target.value as UserRole)}
             >
-              <option value="owner">owner (모든 권한 + 계정·프로젝트 생성)</option>
+              <option value="owner">owner (모든 권한 + 규칙 확정·계정·프로젝트 생성)</option>
               <option value="approver">approver (실행·승인·에러 진단·Outbox 재시도)</option>
+              <option value="developer">developer (조회·해결 기록·재발 방지 초안·내보내기, 승인 불가)</option>
               <option value="viewer">viewer (읽기 전용)</option>
             </select>
             <button className="btn primary" type="submit" disabled={busy} style={{ width: "100%" }}>
@@ -214,6 +215,7 @@ export function UsersTab({
                     >
                       <option value="owner">owner</option>
                       <option value="approver">approver</option>
+                      <option value="developer">developer</option>
                       <option value="viewer">viewer</option>
                     </select>
                   </td>
