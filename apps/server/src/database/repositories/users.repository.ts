@@ -117,6 +117,14 @@ export class UsersRepository {
     return row ? this.mapWithSecret(row) : null;
   }
 
+  listOwnersWithSecret(): UserWithSecret[] {
+    const rows = this.sqlite.db
+      .prepare("SELECT * FROM users WHERE role = 'owner'")
+      .all() as unknown as UserRow[];
+
+    return rows.map((row) => this.mapWithSecret(row));
+  }
+
   updatePasswordHash(userId: string, passwordHash: string): void {
     const result = this.sqlite.db
       .prepare("UPDATE users SET password_hash = ? WHERE id = ?")

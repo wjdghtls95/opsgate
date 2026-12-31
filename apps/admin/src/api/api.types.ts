@@ -13,6 +13,11 @@ export interface AuthUserResponse {
   user: UserPublic;
 }
 
+export interface SetupStatusResponse {
+  needsSetup: boolean;
+  requiresSetupCode: boolean;
+}
+
 export interface LogoutResponse {
   ok: boolean;
 }

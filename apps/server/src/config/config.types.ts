@@ -2,12 +2,13 @@ export type LlmProviderMode = "auto" | "anthropic" | "claude-cli" | "openai" | "
 
 export interface OpsGateConfig {
   nodeEnv: string;
+  host: string;
   port: number;
   dbPath: string;
   autoApproveLowRisk: boolean;
   disableLoginRateLimit: boolean;
-  bootstrapEmail: string;
-  bootstrapPassword: string;
+  bootstrapEmail?: string;
+  bootstrapPassword?: string;
   llmProvider: LlmProviderMode;
   anthropicApiKey?: string;
   anthropicModel: string;
@@ -25,6 +26,7 @@ export interface OpsGateConfig {
   discordPublicKey?: string;
   discordApplicationId?: string;
   discordDefaultChannelId?: string;
+  discordApproverIds: string[];
   notionApiKey?: string;
   notionDatabaseId?: string;
   jiraBaseUrl?: string;

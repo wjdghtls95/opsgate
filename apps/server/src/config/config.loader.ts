@@ -37,6 +37,18 @@ function cleanEnvValue(value: string | undefined): string | undefined {
   return trimmed && trimmed.length > 0 ? trimmed : undefined;
 }
 
+function parseCsvEnvValues(value: string | undefined): string[] {
+  const cleaned = cleanEnvValue(value);
+  if (!cleaned) {
+    return [];
+  }
+
+  return cleaned
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
 function parseLlmProviderMode(raw: string | undefined): LlmProviderMode {
   const value = cleanEnvValue(raw)?.toLowerCase() as LlmProviderMode | undefined;
   return value && VALID_LLM_PROVIDERS.has(value) ? value : "auto";
@@ -72,15 +84,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig 
 
   return {
     nodeEnv,
+    host: cleanEnvValue(env.OPSGATE_HOST) ?? (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1"),
     port: Number(env.PORT ?? 3400),
     dbPath: cleanEnvValue(env.OPSGATE_DB_PATH) ?? "./data/opsgate.sqlite",
     autoApproveLowRisk: env.OPSGATE_AUTO_APPROVE_LOW_RISK === "true",
     disableLoginRateLimit: resolveDisableLoginRateLimit(nodeEnv, env.OPSGATE_DISABLE_LOGIN_RATE_LIMIT),
-    bootstrapEmail: cleanEnvValue(env.OPSGATE_BOOTSTRAP_EMAIL) ?? "owner@opsgate.local",
-    bootstrapPassword: cleanEnvValue(env.OPSGATE_BOOTSTRAP_PASSWORD) ?? "change-me-strong-password-123!",
+    bootstrapEmail: cleanEnvValue(env.OPSGATE_BOOTSTRAP_EMAIL),
+    bootstrapPassword: cleanEnvValue(env.OPSGATE_BOOTSTRAP_PASSWORD),
     llmProvider: parseLlmProviderMode(env.OPSGATE_LLM_PROVIDER),
     anthropicApiKey: cleanEnvValue(env.ANTHROPIC_API_KEY),
-    anthropicModel: cleanEnvValue(env.ANTHROPIC_MODEL) ?? "claude-sonnet-4-20250514",
+    anthropicModel: cleanEnvValue(env.ANTHROPIC_MODEL) ?? "claude-sonnet-5-6",
     claudeCliPath: cleanEnvValue(env.CLAUDE_CLI_PATH) ?? "claude",
     claudeCliModel: cleanEnvValue(env.CLAUDE_CLI_MODEL) ?? "sonnet",
     claudeCliTimeoutMs: Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 30_000,
@@ -95,6 +108,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig 
     discordPublicKey: cleanEnvValue(env.DISCORD_PUBLIC_KEY),
     discordApplicationId: cleanEnvValue(env.DISCORD_APPLICATION_ID),
     discordDefaultChannelId: cleanEnvValue(env.DISCORD_DEFAULT_CHANNEL_ID),
+    discordApproverIds: parseCsvEnvValues(env.DISCORD_APPROVER_IDS),
     notionApiKey: cleanEnvValue(env.NOTION_API_KEY),
     notionDatabaseId: cleanEnvValue(env.NOTION_DATABASE_ID),
     jiraBaseUrl: cleanEnvValue(env.JIRA_BASE_URL),

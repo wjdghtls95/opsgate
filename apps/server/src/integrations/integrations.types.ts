@@ -1,4 +1,4 @@
-import type { AnalysisReport, RunRecord } from "@opsgate/shared";
+import type { ActionItem, AnalysisReport, RunRecord } from "@opsgate/shared";
 
 export interface ApprovalButtonPayload {
   runId: string;
@@ -28,9 +28,17 @@ export interface CreatedDocPage {
   url: string;
 }
 
-export interface CreatedTicketsResult {
-  keys: string[];
-  urls: string[];
+export interface CreatedTicket {
+  key: string;
+  url: string;
+}
+
+export interface DocsTargetOptions {
+  databaseId?: string;
+}
+
+export interface TrackerTargetOptions {
+  projectKey?: string;
 }
 
 export interface MessengerAdapter {
@@ -43,13 +51,18 @@ export interface MessengerAdapter {
 export interface DocsAdapter {
   readonly name: string;
   readonly isLive: boolean;
-  createSummaryPage(run: RunRecord, report: AnalysisReport): Promise<CreatedDocPage>;
+  createSummaryPage(run: RunRecord, report: AnalysisReport, target?: DocsTargetOptions): Promise<CreatedDocPage>;
 }
 
 export interface TrackerAdapter {
   readonly name: string;
   readonly isLive: boolean;
-  createTickets(run: RunRecord, report: AnalysisReport, notionUrl?: string): Promise<CreatedTicketsResult>;
+  createTicket(
+    run: RunRecord,
+    item: ActionItem,
+    notionUrl?: string,
+    target?: TrackerTargetOptions,
+  ): Promise<CreatedTicket>;
 }
 
 export interface LlmProvider {

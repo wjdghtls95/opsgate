@@ -1,11 +1,12 @@
 import { Module } from "@nestjs/common";
 import { AgentsModule } from "../agents/agents.module.js";
+import { DiscordWebhookAdapter } from "./discord-webhook.adapter.js";
+import { InboundApprovalService } from "./inbound-approval.service.js";
 import { WebhooksController } from "./webhooks.controller.js";
-import { WebhooksService } from "./webhooks.service.js";
 
 @Module({
   imports: [AgentsModule],
   controllers: [WebhooksController],
-  providers: [WebhooksService],
+  providers: [InboundApprovalService, DiscordWebhookAdapter],
 })
 export class WebhooksModule {}

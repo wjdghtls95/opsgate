@@ -7,6 +7,7 @@ import type {
   CreateProjectInput,
   CreateUserInput,
   ErrorLogRecord,
+  InitialSetupInput,
   OutboxJob,
   ProjectRecord,
   RunRecord,
@@ -32,6 +33,8 @@ function toErrorMessage(err: unknown): string {
 export function App() {
   const [user, setUser] = useState<UserPublic | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [requiresSetupCode, setRequiresSetupCode] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<AdminTabKey>("runs");
@@ -83,9 +86,17 @@ export function App() {
       try {
         const res = await opsgateApi.getMe();
         setUser(res.user);
+        setNeedsSetup(false);
         await refreshData(res.user, selectedProjectId);
       } catch {
         setUser(null);
+        try {
+          const setup = await opsgateApi.getSetupStatus();
+          setNeedsSetup(setup.needsSetup);
+          setRequiresSetupCode(setup.requiresSetupCode);
+        } catch {
+          setNeedsSetup(false);
+        }
       } finally {
         setAuthChecked(true);
       }
@@ -114,6 +125,24 @@ export function App() {
     try {
       const res = await opsgateApi.login(email, password);
       setUser(res.user);
+      setNeedsSetup(false);
+      await refreshData(res.user, selectedProjectId);
+    } catch (err) {
+      setLoginError(toErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCompleteSetup(input: InitialSetupInput) {
+    setBusy(true);
+    setLoginError(null);
+
+    try {
+      const res = await opsgateApi.completeInitialSetup(input);
+      setUser(res.user);
+      setNeedsSetup(false);
+      setRequiresSetupCode(false);
       await refreshData(res.user, selectedProjectId);
     } catch (err) {
       setLoginError(toErrorMessage(err));
@@ -305,7 +334,16 @@ export function App() {
   }
 
   if (!user) {
-    return <LoginPage busy={busy} error={loginError} onLogin={handleLogin} />;
+    return (
+      <LoginPage
+        busy={busy}
+        error={loginError}
+        needsSetup={needsSetup}
+        requiresSetupCode={requiresSetupCode}
+        onLogin={handleLogin}
+        onCompleteSetup={handleCompleteSetup}
+      />
+    );
   }
 
   const canOperate = user.role === "owner" || user.role === "approver";

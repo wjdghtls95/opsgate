@@ -108,4 +108,41 @@ describe("Integration: Security Hardening", () => {
       .send(rawPing)
       .expect(401);
   });
+
+  it("blocks /webhooks/discord with 503 when DISCORD_PUBLIC_KEY is unset so no one can approve without Discord setup", async () => {
+    const unconfiguredCtx = await createTestApp({ DISCORD_PUBLIC_KEY: "" });
+
+    try {
+      const ingestRes = await request(unconfiguredCtx.app.getHttpServer())
+        .post("/api/runs/ingest")
+        .set("Cookie", unconfiguredCtx.ownerCookie)
+        .send({
+          title: "결제 장애 긴급 점검",
+          messages: [{ author: "ops", content: "결제 API 타임아웃 12건 -> 45건 증가" }],
+        })
+        .expect(201);
+
+      const runId = ingestRes.body.run.id as string;
+      const hashPrefix = (ingestRes.body.run.payloadHash as string).slice(0, 16);
+
+      await request(unconfiguredCtx.app.getHttpServer())
+        .post("/webhooks/discord")
+        .set("Content-Type", "application/json")
+        .send({
+          type: 3,
+          member: { user: { id: "999", username: "viewer" } },
+          data: { custom_id: `opsgate:approved:${runId}:${hashPrefix}` },
+        })
+        .expect(503);
+
+      const afterRes = await request(unconfiguredCtx.app.getHttpServer())
+        .get(`/api/runs/${runId}`)
+        .set("Cookie", unconfiguredCtx.ownerCookie)
+        .expect(200);
+
+      expect(afterRes.body.run.status).toBe("awaiting_approval");
+    } finally {
+      await unconfiguredCtx.close();
+    }
+  });
 });

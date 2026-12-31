@@ -40,11 +40,12 @@ pnpm dev
 ```
 
 - **Admin UI**: `http://localhost:5173` (served from `http://localhost:3400` after `pnpm build`)
-- **API Server**: `http://localhost:3400`
+- **API Server**: `http://127.0.0.1:3400` (binds to `127.0.0.1` by default in `development`; set `OPSGATE_HOST` if needed)
 - **Swagger / OpenAPI Docs** (dev only, automatically disabled in `production`): `http://localhost:3400/api-docs`
-- **Default Bootstrap Login** (see `.env.example`; change immediately in production):
-  - Email: `owner@opsgate.local`
-  - Password: `change-me-strong-password-123!`
+- **First-Run Owner Setup (zero default password in `.env`)**:
+  - On first launch with an empty DB, open the Admin UI to create the single initial `owner` account (`POST /api/auth/setup`).
+  - In `NODE_ENV=production` (or from any non-loopback / reverse-proxied request), enter the **one-time 32-char Setup Code** printed once to the server console. Once the first `owner` is created, the setup endpoint is permanently locked (`409`).
+  - Always run with `NODE_ENV=production` when exposing OpsGate externally or behind a reverse proxy/tunnel.
 
 ---
 

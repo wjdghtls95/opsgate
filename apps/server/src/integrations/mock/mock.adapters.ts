@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { AnalysisReport, RunRecord } from "@opsgate/shared";
+import type { ActionItem, AnalysisReport, RunRecord } from "@opsgate/shared";
 import type {
   CreatedDocPage,
-  CreatedTicketsResult,
+  CreatedTicket,
   DocsAdapter,
+  DocsTargetOptions,
   MessengerAdapter,
   MessengerMessage,
   SendMessageResult,
   ThreadMessage,
   TrackerAdapter,
+  TrackerTargetOptions,
 } from "../integrations.types.js";
 
 export interface SentMockMessage extends MessengerMessage {
@@ -18,11 +20,13 @@ export interface SentMockMessage extends MessengerMessage {
 
 export interface CreatedMockPage extends CreatedDocPage {
   title: string;
+  databaseId?: string;
 }
 
 export interface CreatedMockTicket {
   key: string;
   url: string;
+  projectKey: string;
   summary: string;
   notionUrl?: string;
 }
@@ -61,11 +65,15 @@ export class MockDocsAdapter implements DocsAdapter {
   readonly isLive = false;
   readonly pages: CreatedMockPage[] = [];
 
-  async createSummaryPage(run: RunRecord, _report: AnalysisReport): Promise<CreatedDocPage> {
+  async createSummaryPage(
+    run: RunRecord,
+    _report: AnalysisReport,
+    target?: DocsTargetOptions,
+  ): Promise<CreatedDocPage> {
     const id = `mock_page_${randomUUID().slice(0, 8)}`;
     const url = `https://notion.so/mock/${id}`;
 
-    this.pages.push({ id, url, title: run.title });
+    this.pages.push({ id, url, title: run.title, databaseId: target?.databaseId });
 
     return { id, url };
   }
@@ -77,24 +85,19 @@ export class MockTrackerAdapter implements TrackerAdapter {
   private sequence = 100;
   readonly tickets: CreatedMockTicket[] = [];
 
-  async createTickets(
+  async createTicket(
     _run: RunRecord,
-    report: AnalysisReport,
+    item: ActionItem,
     notionUrl?: string,
-  ): Promise<CreatedTicketsResult> {
-    const keys: string[] = [];
-    const urls: string[] = [];
+    target?: TrackerTargetOptions,
+  ): Promise<CreatedTicket> {
+    this.sequence += 1;
+    const projectKey = target?.projectKey?.trim() || "OPS";
+    const key = `${projectKey}-${this.sequence}`;
+    const url = `https://jira.mock.local/browse/${key}`;
 
-    for (const item of report.actionItems) {
-      this.sequence += 1;
-      const key = `OPS-${this.sequence}`;
-      const url = `https://jira.mock.local/browse/${key}`;
+    this.tickets.push({ key, url, projectKey, summary: item.title, notionUrl });
 
-      keys.push(key);
-      urls.push(url);
-      this.tickets.push({ key, url, summary: item.title, notionUrl });
-    }
-
-    return { keys, urls };
+    return { key, url };
   }
 }

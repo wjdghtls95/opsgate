@@ -1,6 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { Inject, Injectable } from "@nestjs/common";
 import type { IncomingThreadInput, TriageResult, VisualArtifact } from "@opsgate/shared";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
 import { ConfigService } from "../../config/config.service.js";
 
 const NUMERIC_METRIC_PATTERN = /([가-힣a-zA-Z0-9_]{2,10})\s*(?::|은|는|이|가)?\s*(\d{1,6})\s*(?:건|명|원|%|회|시간)/g;
@@ -61,16 +62,18 @@ export class VisualizerAgent {
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   run(input: IncomingThreadInput, triage: TriageResult): VisualArtifact {
-    const fullText = `${input.title} ${input.messages.map((message) => message.content).join(" ")}`;
+    const maskedTitle = maskSensitiveData(input.title);
+    const maskedBody = maskSensitiveData(input.messages.map((message) => message.content).join(" "));
+    const maskedFullText = `${maskedTitle} ${maskedBody}`;
 
-    const chartArtifact = this.tryBuildChart(input.title, fullText);
+    const chartArtifact = this.tryBuildChart(maskedTitle, maskedFullText);
 
     if (chartArtifact) {
       return chartArtifact;
     }
 
-    if (this.shouldRenderFlowDiagram(triage, fullText)) {
-      return this.buildMermaidDiagram(input.title, triage);
+    if (this.shouldRenderFlowDiagram(triage, maskedFullText)) {
+      return this.buildMermaidDiagram(maskedTitle, triage);
     }
 
     return {

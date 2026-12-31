@@ -12,6 +12,7 @@ export interface EnqueueOutboxInput {
   target: OutboxTarget;
   payload: unknown;
   maxAttempts?: number;
+  initialDelayMs?: number;
 }
 
 export interface EnqueueOutboxResult {
@@ -33,7 +34,9 @@ export class OutboxRepository {
     }
 
     const id = `obx_${randomUUID().slice(0, 8)}`;
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const nextAttemptAt = new Date(nowMs + Math.max(0, input.initialDelayMs ?? 0)).toISOString();
 
     this.sqlite.db
       .prepare(
@@ -47,7 +50,7 @@ export class OutboxRepository {
         input.target,
         JSON.stringify(input.payload),
         input.maxAttempts ?? 4,
-        now,
+        nextAttemptAt,
         now,
         now,
       );
@@ -91,6 +94,22 @@ export class OutboxRepository {
       .run(now, id);
   }
 
+  claimLease(id: string, leaseMs: number): boolean {
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const leaseUntil = new Date(nowMs + Math.max(1_000, leaseMs)).toISOString();
+
+    const result = this.sqlite.db
+      .prepare(
+        `UPDATE outbox
+         SET next_attempt_at = ?, updated_at = ?
+         WHERE id = ? AND status IN ('pending', 'failed')`,
+      )
+      .run(leaseUntil, now, id);
+
+    return result.changes > 0;
+  }
+
   markFailure(id: string, errorMessage: string, backoffMs?: number): OutboxJob {
     const row = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as OutboxRow | undefined;
 
@@ -122,15 +141,9 @@ export class OutboxRepository {
   }
 
   requeueDlqJob(id: string): OutboxJob {
-    const now = new Date().toISOString();
+    const existing = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as OutboxRow | undefined;
 
-    const result = this.sqlite.db
-      .prepare(
-        "UPDATE outbox SET status = 'pending', attempts = 0, last_error = NULL, next_attempt_at = ?, updated_at = ? WHERE id = ?",
-      )
-      .run(now, now, id);
-
-    if (result.changes === 0) {
+    if (!existing) {
       throw new AppError({
         code: "OUTBOX_NOT_FOUND",
         httpStatus: 404,
@@ -138,6 +151,24 @@ export class OutboxRepository {
         internalMessage: `Outbox job not found on requeue: ${id}`,
       });
     }
+
+    if (existing.status !== "failed" && existing.status !== "dlq") {
+      throw new AppError({
+        code: "OUTBOX_NOT_RETRYABLE",
+        httpStatus: 409,
+        layer: "db:outbox",
+        internalMessage: `Outbox job ${id} cannot be retried from status '${existing.status}'`,
+        publicMessage: `실패(failed) 또는 DLQ 상태의 작업만 재시도할 수 있습니다 (현재: ${existing.status})`,
+      });
+    }
+
+    const now = new Date().toISOString();
+
+    this.sqlite.db
+      .prepare(
+        "UPDATE outbox SET status = 'pending', attempts = 0, last_error = NULL, next_attempt_at = ?, updated_at = ? WHERE id = ? AND status IN ('failed', 'dlq')",
+      )
+      .run(now, now, id);
 
     const updated = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as unknown as OutboxRow;
 

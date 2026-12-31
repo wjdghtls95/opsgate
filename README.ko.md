@@ -40,11 +40,12 @@ pnpm dev
 ```
 
 - **어드민 UI**: `http://localhost:5173` (`pnpm build` 후에는 `http://localhost:3400`에서 단일 서버 서빙)
-- **서버 API**: `http://localhost:3400`
+- **서버 API**: `http://127.0.0.1:3400` (`development`에서는 기본 `127.0.0.1` 로컬 전용 바인딩, 필요 시 `OPSGATE_HOST` 지정)
 - **Swagger / OpenAPI 문서** (개발 환경 전용, `production` 자동 비활성): `http://localhost:3400/api-docs`
-- **초기 로그인 계정** (`.env.example` 기본값, 운영 시 반드시 변경):
-  - 이메일: `owner@opsgate.local`
-  - 비밀번호: `change-me-strong-password-123!`
+- **최초 최고 관리자(`owner`) 설정 (`.env` 기본 비밀번호 없음)**:
+  - 빈 DB로 처음 실행하면 어드민 첫 화면이 **"최초 최고 관리자 설정"**으로 열립니다 (`POST /api/auth/setup`).
+  - `NODE_ENV=production`이거나 로컬(`127.0.0.1`) 외 원격·프록시 경유 요청에서는 **서버 콘솔에 1회 출력되는 32자리 Setup 코드**를 입력해야 하며, 첫 `owner` 1명이 생성되는 즉시 설정 엔드포인트는 영구 잠금(`409`)됩니다.
+  - 외부 네트워크나 리버스 프록시·터널 뒤에 공개할 때는 반드시 `NODE_ENV=production`으로 실행하세요.
 
 ---
 

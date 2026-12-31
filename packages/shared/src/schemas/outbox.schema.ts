@@ -1,4 +1,4 @@
-export type OutboxTarget = "messenger" | "notion" | "jira";
+export type OutboxTarget = "messenger" | "publish" | "notion" | "jira";
 export type OutboxStatus = "pending" | "sent" | "failed" | "dlq";
 
 export interface OutboxJob {

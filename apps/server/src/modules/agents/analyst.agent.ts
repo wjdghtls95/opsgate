@@ -44,16 +44,17 @@ export class AnalystAgent {
     visual: VisualArtifact,
   ): Promise<AnalysisReport> {
     const rawConversation = input.messages.map((message) => `${message.author}: ${message.content}`).join("\n");
+    const maskedTitle = maskSensitiveData(input.title);
     const maskedConversation = maskSensitiveData(rawConversation);
 
     const matchedRule = this.findMatchingPricingRule(triage);
     const relatedHistoryIds = this.findRelatedHistoryIds(input);
     const estimate = this.buildCostEstimate(triage, matchedRule);
-    const fallbackDraft = this.buildFallbackDraft(input, triage, estimate, maskedConversation);
+    const fallbackDraft = this.buildFallbackDraft(maskedTitle, triage, estimate, maskedConversation);
 
     const userPrompt = [
       `프로젝트: ${input.projectId}`,
-      `제목: ${input.title}`,
+      `제목: ${maskedTitle}`,
       `분류: ${triage.category} (위험도: ${triage.riskLevel})`,
       "대화:",
       maskedConversation,
@@ -115,14 +116,14 @@ export class AnalystAgent {
   }
 
   private buildFallbackDraft(
-    input: IncomingThreadInput,
+    maskedTitle: string,
     triage: TriageResult,
     estimate: CostEstimate,
     maskedConversation: string,
   ): LlmAnalysisDraft {
     const lines = maskedConversation.split("\n").filter((line) => line.trim().length > 0);
     const decisions = [
-      `[${triage.category}] '${input.title}' 건을 OpsGate 표준 플로우로 정리 및 추적`,
+      `[${triage.category}] '${maskedTitle}' 건을 OpsGate 표준 플로우로 정리 및 추적`,
       triage.requiresHumanApproval
         ? "사람 1클릭 승인 후 Notion 요약 문서 및 Jira 티켓 동시 등록"
         : "저위험 항목으로 자동 등록 진행",
@@ -144,7 +145,7 @@ export class AnalystAgent {
 
     const actionItems: ActionItem[] = [
       {
-        title: `${input.title} — 요구사항 확인 및 실행`,
+        title: `${maskedTitle} — 요구사항 확인 및 실행`,
         description: `대화 요약(${lines.length}개 메시지) 기반으로 기준 단가(${estimate.effortHoursMin}~${estimate.effortHoursMax}h) 내 처리`,
         priority,
         ownerRole,
@@ -153,7 +154,7 @@ export class AnalystAgent {
 
     if (triage.category === "incident" || triage.category === "security") {
       actionItems.push({
-        title: `${input.title} — 재현 테스트(TDD) 및 사후 히스토리 기록`,
+        title: `${maskedTitle} — 재현 테스트(TDD) 및 사후 히스토리 기록`,
         description: "실패 테스트(Red) 먼저 작성 후 최소 패치(Green) 적용 및 포스트모템 Notion 저장",
         priority: "High",
         ownerRole: "개발 담당자",

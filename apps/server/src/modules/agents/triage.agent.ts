@@ -113,8 +113,9 @@ export class TriageAgent {
   }
 
   private computeDedupeKey(input: IncomingThreadInput): string {
-    if (input.idempotencyKey) {
-      return input.idempotencyKey;
+    const trimmedKey = input.idempotencyKey?.trim();
+    if (trimmedKey) {
+      return trimmedKey;
     }
 
     const normalizedTitle = input.title.trim().toLowerCase().replace(/\s+/g, " ");

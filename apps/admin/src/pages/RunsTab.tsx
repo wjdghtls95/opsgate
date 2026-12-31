@@ -147,7 +147,7 @@ export function RunsTab({ runs, canOperate, busy, onIngest, onDecision }: RunsTa
                 </div>
               )}
 
-              {canOperate && run.status === "awaiting_approval" && (
+              {canOperate && (run.status === "awaiting_approval" || run.status === "held") && (
                 <div className="row" style={{ marginTop: 10 }}>
                   <button
                     className="btn primary"
@@ -156,9 +156,11 @@ export function RunsTab({ runs, canOperate, busy, onIngest, onDecision }: RunsTa
                   >
                     승인 (Notion·Jira 등록)
                   </button>
-                  <button className="btn" disabled={busy} onClick={() => void onDecision(run, "held")}>
-                    보류
-                  </button>
+                  {run.status === "awaiting_approval" && (
+                    <button className="btn" disabled={busy} onClick={() => void onDecision(run, "held")}>
+                      보류
+                    </button>
+                  )}
                   <button className="btn danger" disabled={busy} onClick={() => void onDecision(run, "rejected")}>
                     거부
                   </button>

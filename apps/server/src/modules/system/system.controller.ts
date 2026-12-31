@@ -1,5 +1,5 @@
 import { Controller, Get, Inject, Query, Req } from "@nestjs/common";
-import { ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { ApiCookieAuth, ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { ConnectorCheckTargetSchema } from "@opsgate/shared";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { AppError } from "../../common/errors/app.error.js";
@@ -32,6 +32,7 @@ export class SystemController {
 
   @Get("connectors")
   @Roles("owner", "approver", "viewer")
+  @ApiCookieAuth()
   @ApiQuery({
     name: "target",
     required: false,
@@ -72,6 +73,7 @@ export class SystemController {
 
   @Get("pricing-rules")
   @Roles("owner", "approver", "viewer")
+  @ApiCookieAuth()
   @ApiOperation({ summary: "비용·공수 추정용 기준 단가표 조회" })
   listPricingRules() {
     return { rules: this.pricingRules.list() };

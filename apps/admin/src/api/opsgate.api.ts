@@ -3,6 +3,7 @@ import type {
   ConnectorCheckTarget,
   CreateProjectInput,
   CreateUserInput,
+  InitialSetupInput,
   ThreadMessageInput,
   UserRole,
 } from "@opsgate/shared";
@@ -20,6 +21,7 @@ import type {
   ProjectsListResponse,
   RunResponse,
   RunsListResponse,
+  SetupStatusResponse,
   UsersListResponse,
 } from "./api.types";
 
@@ -31,6 +33,14 @@ export interface IngestAdminThreadPayload {
 }
 
 export const opsgateApi = {
+  getSetupStatus: () => apiJson<SetupStatusResponse>("/api/auth/setup-status"),
+
+  completeInitialSetup: (input: InitialSetupInput) =>
+    apiJson<AuthUserResponse>("/api/auth/setup", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
   getMe: () => apiJson<AuthUserResponse>("/api/auth/me"),
 
   login: (email: string, password: string) =>

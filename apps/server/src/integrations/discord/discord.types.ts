@@ -52,6 +52,7 @@ export interface DiscordCreateMessageResponse {
 }
 
 export interface DiscordApiAuthor {
+  id?: string;
   username?: string;
 }
 

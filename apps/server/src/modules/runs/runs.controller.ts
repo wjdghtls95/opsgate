@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Param, Post, Query, Req } from "@nestjs/common";
-import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiCookieAuth, ApiOperation, ApiParam, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { ApprovalDecisionInputSchema, IncomingThreadInputSchema } from "@opsgate/shared";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { AppError } from "../../common/errors/app.error.js";
@@ -7,8 +7,10 @@ import type { AuthenticatedRequest } from "../../common/types/http.types.js";
 import { parseOrThrow } from "../../common/utils/validation.util.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import { OpsGateOrchestrator } from "../agents/orchestrator.service.js";
+import { ApprovalDecisionDto, IngestThreadDto } from "./runs.dto.js";
 
 @ApiTags("OpsGate Runs")
+@ApiCookieAuth()
 @Controller("api/runs")
 export class RunsController {
   constructor(
@@ -18,6 +20,12 @@ export class RunsController {
 
   @Get()
   @Roles("owner", "approver", "viewer")
+  @ApiQuery({
+    name: "projectId",
+    required: false,
+    description: "특정 프로젝트의 실행 목록만 필터링 (비워두면 전체 조회)",
+    example: "proj_default",
+  })
   @ApiOperation({ summary: "멀티 에이전트 실행 히스토리 목록 조회 (projectId 격리 필터 지원)" })
   listRuns(@Query("projectId") projectId?: string) {
     return { runs: this.runs.list(projectId?.trim() || undefined) };
@@ -25,6 +33,7 @@ export class RunsController {
 
   @Get(":id")
   @Roles("owner", "approver", "viewer")
+  @ApiParam({ name: "id", description: "조회할 실행(Run) ID", example: "run_example" })
   @ApiOperation({ summary: "단건 실행 상세 및 승인 원장 조회" })
   getRun(@Param("id") id: string) {
     const run = this.runs.findById(id);
@@ -44,6 +53,7 @@ export class RunsController {
 
   @Post("ingest")
   @Roles("owner", "approver")
+  @ApiBody({ type: IngestThreadDto })
   @ApiOperation({ summary: "채팅 스레드 수집 및 멀티 에이전트(Triage·Visualizer·Analyst) 실행" })
   async ingest(@Body() body: unknown) {
     const input = parseOrThrow(IncomingThreadInputSchema, body, {
@@ -58,6 +68,8 @@ export class RunsController {
 
   @Post(":id/approve")
   @Roles("owner", "approver")
+  @ApiParam({ name: "id", description: "승인/보류/거부할 실행(Run) ID", example: "run_example" })
+  @ApiBody({ type: ApprovalDecisionDto })
   @ApiOperation({ summary: "승인 원장 1클릭 결정(approved/held/rejected) 및 Notion·Jira 등록" })
   async approve(@Param("id") id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const input = parseOrThrow(ApprovalDecisionInputSchema, body, {

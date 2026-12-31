@@ -28,6 +28,14 @@ export const ChangePasswordInputSchema = z.object({
 });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
 
+export const InitialSetupInputSchema = z.object({
+  email: z.string().email().max(120),
+  name: z.string().min(1).max(60).default("Owner"),
+  password: z.string().min(10).max(200),
+  setupCode: z.string().max(128).optional(),
+});
+export type InitialSetupInput = z.infer<typeof InitialSetupInputSchema>;
+
 export interface UserPublic {
   id: string;
   email: string;

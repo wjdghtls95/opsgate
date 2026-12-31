@@ -1,13 +1,15 @@
 import { Body, Controller, Get, Inject, Post } from "@nestjs/common";
-import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CreateProjectInputSchema } from "@opsgate/shared";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { AppError } from "../../common/errors/app.error.js";
 import { assertSafeExternalUrl } from "../../common/utils/url-safety.util.js";
 import { parseOrThrow } from "../../common/utils/validation.util.js";
 import { ProjectsRepository } from "../../database/repositories/projects.repository.js";
+import { CreateProjectDto } from "./projects.dto.js";
 
 @ApiTags("Projects")
+@ApiCookieAuth()
 @Controller("api/projects")
 export class ProjectsController {
   constructor(@Inject(ProjectsRepository) private readonly projects: ProjectsRepository) {}
@@ -21,6 +23,7 @@ export class ProjectsController {
 
   @Post()
   @Roles("owner")
+  @ApiBody({ type: CreateProjectDto })
   @ApiOperation({ summary: "새 프로젝트 등록 (owner 전용, repoUrl SSRF 차단 포함)" })
   create(@Body() body: unknown) {
     const input = parseOrThrow(CreateProjectInputSchema, body, {

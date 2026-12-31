@@ -6,8 +6,8 @@ import request, { type Response as SupertestResponse } from "supertest";
 import { AppModule } from "../../src/app.module.js";
 import { configureOpsGateApp } from "../../src/bootstrap/configure-app.js";
 import { loadConfig } from "../../src/config/config.loader.js";
-import { MockMessengerAdapter, MockTrackerAdapter } from "../../src/integrations/mock/mock.adapters.js";
-import { FaultInjectableDocsAdapter } from "./fault-adapters.js";
+import { MockMessengerAdapter } from "../../src/integrations/mock/mock.adapters.js";
+import { FaultInjectableDocsAdapter, FaultInjectableTrackerAdapter } from "./fault-adapters.js";
 
 export interface RegisteredRoute {
   method: string;
@@ -30,6 +30,7 @@ export interface TestAppContext {
   app: INestApplication;
   ownerCookie: string;
   docsAdapter: FaultInjectableDocsAdapter;
+  trackerAdapter: FaultInjectableTrackerAdapter;
   messengerAdapter: MockMessengerAdapter;
   discordPublicKeyHex: string;
   discordPrivateKey: KeyObject;
@@ -77,7 +78,7 @@ export function collectRegisteredRoutes(app: INestApplication): RegisteredRoute[
   return routes;
 }
 
-export async function createTestApp(): Promise<TestAppContext> {
+export async function createTestApp(envOverrides: Partial<NodeJS.ProcessEnv> = {}): Promise<TestAppContext> {
   const bootstrapEmail = "owner@opsgate.local";
   const bootstrapPassword = "OwnerPass!2026Strong";
 
@@ -86,6 +87,7 @@ export async function createTestApp(): Promise<TestAppContext> {
   const discordPublicKeyHex = spki.subarray(spki.length - 32).toString("hex");
 
   const docsAdapter = new FaultInjectableDocsAdapter();
+  const trackerAdapter = new FaultInjectableTrackerAdapter();
   const messengerAdapter = new MockMessengerAdapter();
 
   const config = loadConfig({
@@ -94,6 +96,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     OPSGATE_BOOTSTRAP_EMAIL: bootstrapEmail,
     OPSGATE_BOOTSTRAP_PASSWORD: bootstrapPassword,
     DISCORD_PUBLIC_KEY: discordPublicKeyHex,
+    ...envOverrides,
   });
 
   const app = await NestFactory.create(
@@ -101,7 +104,7 @@ export async function createTestApp(): Promise<TestAppContext> {
       config,
       docs: docsAdapter,
       messenger: messengerAdapter,
-      tracker: new MockTrackerAdapter(),
+      tracker: trackerAdapter,
       outboxBackoffMs: 0,
     }),
     { bodyParser: false, logger: false },
@@ -121,6 +124,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     app,
     ownerCookie,
     docsAdapter,
+    trackerAdapter,
     messengerAdapter,
     discordPublicKeyHex,
     discordPrivateKey: keyPair.privateKey,

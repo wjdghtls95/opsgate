@@ -63,4 +63,38 @@ describe("TriageAgent & VisualizerAgent", () => {
       db.close();
     }
   });
+
+  it("masks PII in title and message body before building quickchart.io previewUrl", () => {
+    const db = createInMemoryDatabase();
+
+    try {
+      const triage = new TriageAgent(db.runs);
+      const visualizer = new VisualizerAgent(db.config);
+      const phone = ["010", "1234", "5678"].join("-");
+
+      const input = {
+        projectId: "proj_default",
+        source: "admin" as const,
+        channelId: "cs",
+        threadId: "th-pii",
+        author: "cs",
+        title: `${phone} 장애 (vip@example.com)`,
+        messages: [{ author: "cs", content: `고객 ${phone} 결제 12건 배송 30건 vip@example.com` }],
+      };
+
+      const triageRes = triage.run(input, false);
+      const visual = visualizer.run(input, triageRes);
+
+      expect(visual.kind).toBe("chart");
+      expect(visual.previewUrl).toBeDefined();
+      const decodedUrl = decodeURIComponent(visual.previewUrl ?? "");
+      expect(decodedUrl).not.toContain(phone);
+      expect(decodedUrl).not.toContain("vip@example.com");
+      expect(decodedUrl).toContain("[MASKED_PHONE]");
+      expect(visual.title).not.toContain(phone);
+      expect(visual.title).not.toContain("vip@example.com");
+    } finally {
+      db.close();
+    }
+  });
 });

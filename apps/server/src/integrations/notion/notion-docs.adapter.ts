@@ -1,6 +1,6 @@
 import type { AnalysisReport, RunRecord } from "@opsgate/shared";
 import { fetchWithTimeout, readErrorSnippet } from "../../common/utils/http.util.js";
-import type { CreatedDocPage, DocsAdapter } from "../integrations.types.js";
+import type { CreatedDocPage, DocsAdapter, DocsTargetOptions } from "../integrations.types.js";
 import type {
   NotionBlock,
   NotionBulletedListBlock,
@@ -55,7 +55,12 @@ export class NotionDocsAdapter implements DocsAdapter {
     private readonly databaseId: string,
   ) {}
 
-  async createSummaryPage(run: RunRecord, report: AnalysisReport): Promise<CreatedDocPage> {
+  async createSummaryPage(
+    run: RunRecord,
+    report: AnalysisReport,
+    target?: DocsTargetOptions,
+  ): Promise<CreatedDocPage> {
+    const effectiveDatabaseId = target?.databaseId?.trim() || this.databaseId;
     const estimateSummary = [
       `가능 여부: ${report.estimate.feasible}`,
       `예상 공수: ${report.estimate.effortHoursMin}~${report.estimate.effortHoursMax}시간`,
@@ -77,7 +82,7 @@ export class NotionDocsAdapter implements DocsAdapter {
     }
 
     const requestBody: NotionCreatePageRequest = {
-      parent: { database_id: this.databaseId },
+      parent: { database_id: effectiveDatabaseId },
       properties: {
         Name: {
           title: [{ text: { content: `[OpsGate] ${run.title}`.slice(0, 100) } }],

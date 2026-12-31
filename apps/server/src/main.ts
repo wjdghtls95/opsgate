@@ -32,13 +32,13 @@ async function bootstrap(): Promise<void> {
   const worker = app.get(OutboxWorker);
 
   worker.start(2500);
-  await app.listen(config.port);
+  await app.listen(config.port, config.host);
 
   const connectorModes = getConnectorStatuses(config)
     .map((connector) => `${connector.name}=${connector.mode}`)
     .join(", ");
 
-  logger.log(`Server listening on http://localhost:${config.port} (${connectorModes})`);
+  logger.log(`Server listening on http://${config.host}:${config.port} (${connectorModes})`);
 
   if (config.nodeEnv !== "production") {
     logger.log(`Swagger UI available at http://localhost:${config.port}/api-docs`);

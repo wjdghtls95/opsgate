@@ -3,7 +3,14 @@ import type { OutboxBatchSummary } from "@opsgate/shared";
 import { MESSENGER_ADAPTER_TOKEN, OUTBOX_BACKOFF_TOKEN } from "../../common/constants/di-tokens.js";
 import { ErrorLogsRepository } from "../../database/repositories/error-logs.repository.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
+import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import type { MessengerAdapter, MessengerMessage } from "../../integrations/integrations.types.js";
+import { PublisherService } from "../agents/publisher.service.js";
+
+interface PublishOutboxPayload {
+  runId: string;
+  payloadHash?: string;
+}
 
 @Injectable()
 export class OutboxWorker implements OnModuleDestroy {
@@ -15,6 +22,8 @@ export class OutboxWorker implements OnModuleDestroy {
     @Inject(ErrorLogsRepository) private readonly errorLogs: ErrorLogsRepository,
     @Inject(MESSENGER_ADAPTER_TOKEN) private readonly messenger: MessengerAdapter,
     @Optional() @Inject(OUTBOX_BACKOFF_TOKEN) private readonly backoffOverrideMs?: number,
+    @Optional() @Inject(RunsRepository) private readonly runs?: RunsRepository,
+    @Optional() @Inject(PublisherService) private readonly publisher?: PublisherService,
   ) {}
 
   onModuleDestroy(): void {
@@ -52,10 +61,34 @@ export class OutboxWorker implements OnModuleDestroy {
       const dueJobs = this.outbox.listDue(nowIso);
 
       for (const job of dueJobs) {
+        if (job.target === "publish") {
+          const previewPayload = JSON.parse(job.payloadJson) as PublishOutboxPayload;
+          if (this.publisher?.isPublishing(previewPayload.runId)) {
+            continue;
+          }
+        }
+
+        if (!this.outbox.claimLease(job.id, 60_000)) {
+          continue;
+        }
+
         try {
           if (job.target === "messenger") {
             const payload = JSON.parse(job.payloadJson) as MessengerMessage;
             await this.messenger.sendMessage(payload);
+          } else if (job.target === "publish") {
+            const payload = JSON.parse(job.payloadJson) as PublishOutboxPayload;
+
+            if (!this.runs || !this.publisher) {
+              throw new Error("PublisherService is not wired into OutboxWorker");
+            }
+
+            const run = this.runs.findById(payload.runId);
+            if (!run || !run.analysis) {
+              throw new Error(`Publish target run not ready: ${payload.runId}`);
+            }
+
+            await this.publisher.publish(run, run.analysis, job.id);
           }
 
           this.outbox.markSent(job.id);

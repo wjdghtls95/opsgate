@@ -127,7 +127,7 @@ export class RunsRepository {
       this.sqlite.db
         .prepare(
           `UPDATE approvals SET status = 'invalidated', reason = '내용 해시 변경으로 기존 승인 무효화'
-           WHERE run_id = ? AND status IN ('pending', 'approved')`,
+           WHERE run_id = ? AND status IN ('pending', 'held', 'approved')`,
         )
         .run(id);
     }
@@ -249,12 +249,12 @@ export class RunsRepository {
       });
     }
 
-    if (latest.status !== "pending") {
+    if (latest.status !== "pending" && latest.status !== "held") {
       throw new AppError({
         code: "APPROVAL_NOT_PENDING",
         httpStatus: 409,
         layer: "db:approvals",
-        internalMessage: `Approval ledger status is '${latest.status}', expected 'pending'`,
+        internalMessage: `Approval ledger status is '${latest.status}', expected 'pending' or 'held'`,
         publicMessage: `이미 처리되었거나 무효화된 승인입니다 (${latest.status})`,
         projectId: run.projectId,
         runId,
