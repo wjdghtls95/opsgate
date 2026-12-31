@@ -42,7 +42,17 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
       const createdJiraPayloads: Array<{ fields: { project: { key: string }; summary: string } }> = [];
       let jiraAttempt = 0;
 
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const urlStr = String(url);
+        if (urlStr.includes("/rest/api/3/issue/createmeta/")) {
+          return new Response(
+            JSON.stringify({
+              issueTypes: [{ id: "10053", name: "작업", untranslatedName: "Task", subtask: false }],
+            }),
+            { status: 200 },
+          );
+        }
+
         jiraAttempt += 1;
         const parsed = JSON.parse(String(init?.body ?? "{}")) as { fields: { project: { key: string }; summary: string } };
 
@@ -121,6 +131,15 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
           return new Response(
             JSON.stringify({
               properties: isPaymentsDb ? { 제목: { type: "title" } } : { Name: { type: "title" } },
+            }),
+            { status: 200 },
+          );
+        }
+
+        if (urlStr.includes("/rest/api/3/issue/createmeta/")) {
+          return new Response(
+            JSON.stringify({
+              issueTypes: [{ id: "10053", name: "작업", untranslatedName: "Task", subtask: false }],
             }),
             { status: 200 },
           );

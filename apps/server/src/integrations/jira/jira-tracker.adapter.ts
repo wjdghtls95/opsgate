@@ -1,11 +1,59 @@
 import type { ActionItem, RunRecord } from "@opsgate/shared";
 import { fetchWithTimeout, readErrorSnippet } from "../../common/utils/http.util.js";
 import type { CreatedTicket, TrackerAdapter, TrackerTargetOptions } from "../integrations.types.js";
-import type { JiraCreateIssueRequest, JiraCreateIssueResponse } from "./jira.types.js";
+import type {
+  JiraAdfParagraphNode,
+  JiraCreateIssueRequest,
+  JiraCreateIssueResponse,
+  JiraCreateMetaIssueType,
+  JiraCreateMetaIssueTypesResponse,
+  JiraIssueTypeSelector,
+} from "./jira.types.js";
+
+function selectorEquals(a: JiraIssueTypeSelector, b: JiraIssueTypeSelector): boolean {
+  return "id" in a && "id" in b
+    ? a.id === b.id
+    : "name" in a && "name" in b
+      ? a.name === b.name
+      : false;
+}
+
+function pickPreferredIssueType(candidates: JiraCreateMetaIssueType[], projectKey: string): JiraIssueTypeSelector {
+  if (candidates.length === 0) {
+    throw new Error(`Jira createmeta API returned no creatable issue types for project "${projectKey}"`);
+  }
+
+  const usable = candidates.filter((item) => {
+    const rawName = (item.untranslatedName ?? item.name ?? "").toLowerCase();
+    return item.subtask !== true && rawName !== "epic" && rawName !== "에픽";
+  });
+
+  const pool = usable.length > 0 ? usable : candidates;
+  const preferred =
+    pool.find((item) => {
+      const untranslated = (item.untranslatedName ?? "").toLowerCase();
+      const name = (item.name ?? "").toLowerCase();
+      return untranslated === "task" || name === "task" || name === "작업";
+    }) ??
+    pool.find((item) => {
+      const untranslated = (item.untranslatedName ?? "").toLowerCase();
+      return untranslated === "story" || untranslated === "bug" || untranslated === "idea";
+    }) ??
+    pool[0];
+
+  if (preferred?.id) {
+    return { id: preferred.id };
+  }
+  if (preferred?.name) {
+    return { name: preferred.name };
+  }
+  throw new Error(`Jira createmeta API returned an invalid issue type entry for project "${projectKey}"`);
+}
 
 export class JiraTrackerAdapter implements TrackerAdapter {
   readonly name = "jira";
   readonly isLive = true;
+  private readonly issueTypeCache = new Map<string, JiraIssueTypeSelector>();
 
   constructor(
     private readonly baseUrl: string,
@@ -24,38 +72,59 @@ export class JiraTrackerAdapter implements TrackerAdapter {
     const basicAuth = Buffer.from(`${this.email}:${this.apiToken}`).toString("base64");
     const effectiveProjectKey = target?.projectKey?.trim() || this.projectKey;
 
-    const descriptionLines = [
-      item.description,
-      `담당 역할: ${item.ownerRole}`,
+    const plainLines = [
+      item.description?.trim() ?? "",
+      item.ownerRole?.trim() ? `담당 역할: ${item.ownerRole.trim()}` : "",
       `원본 Run: ${run.id} (스레드: ${run.threadId})`,
-      notionUrl ? `Notion 요약 문서: ${notionUrl}` : "",
     ].filter(Boolean);
 
-    const requestBody: JiraCreateIssueRequest = {
-      fields: {
-        project: { key: effectiveProjectKey },
-        summary: `[OpsGate] ${item.title}`.slice(0, 240),
-        issuetype: { name: "Task" },
-        description: {
-          type: "doc",
-          version: 1,
-          content: descriptionLines.map((line) => ({
-            type: "paragraph",
-            content: [{ type: "text", text: line }],
-          })),
-        },
-      },
-    };
+    const descriptionParagraphs: JiraAdfParagraphNode[] = plainLines.map((line) => ({
+      type: "paragraph",
+      content: [{ type: "text", text: line }],
+    }));
 
-    const response = await fetchWithTimeout(`${cleanBaseUrl}/rest/api/3/issue`, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${basicAuth}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(requestBody),
-    });
+    const cleanNotionUrl = notionUrl?.trim();
+    if (cleanNotionUrl) {
+      descriptionParagraphs.push({
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Notion 요약 문서: " },
+          {
+            type: "text",
+            text: cleanNotionUrl,
+            marks: [{ type: "link", attrs: { href: cleanNotionUrl } }],
+          },
+        ],
+      });
+    }
+
+    const hadCachedType = this.issueTypeCache.has(effectiveProjectKey);
+    const issueType = await this.resolveIssueType(cleanBaseUrl, basicAuth, effectiveProjectKey);
+
+    let response = await this.postCreateIssue(
+      cleanBaseUrl,
+      basicAuth,
+      effectiveProjectKey,
+      item.title,
+      issueType,
+      descriptionParagraphs,
+    );
+
+    if (response.status === 400 && hadCachedType) {
+      this.issueTypeCache.delete(effectiveProjectKey);
+      const refreshedType = await this.resolveIssueType(cleanBaseUrl, basicAuth, effectiveProjectKey);
+
+      if (!selectorEquals(refreshedType, issueType)) {
+        response = await this.postCreateIssue(
+          cleanBaseUrl,
+          basicAuth,
+          effectiveProjectKey,
+          item.title,
+          refreshedType,
+          descriptionParagraphs,
+        );
+      }
+    }
 
     if (!response.ok) {
       const errorSnippet = await readErrorSnippet(response);
@@ -68,5 +137,70 @@ export class JiraTrackerAdapter implements TrackerAdapter {
       key: data.key,
       url: `${cleanBaseUrl}/browse/${data.key}`,
     };
+  }
+
+  private async postCreateIssue(
+    cleanBaseUrl: string,
+    basicAuth: string,
+    projectKey: string,
+    title: string,
+    issuetype: JiraIssueTypeSelector,
+    descriptionParagraphs: JiraAdfParagraphNode[],
+  ): Promise<Response> {
+    const requestBody: JiraCreateIssueRequest = {
+      fields: {
+        project: { key: projectKey },
+        summary: `[OpsGate] ${title}`.slice(0, 240),
+        issuetype,
+        description: {
+          type: "doc",
+          version: 1,
+          content: descriptionParagraphs,
+        },
+      },
+    };
+
+    return fetchWithTimeout(`${cleanBaseUrl}/rest/api/3/issue`, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(requestBody),
+    });
+  }
+
+  private async resolveIssueType(
+    cleanBaseUrl: string,
+    basicAuth: string,
+    projectKey: string,
+  ): Promise<JiraIssueTypeSelector> {
+    const cached = this.issueTypeCache.get(projectKey);
+    if (cached) {
+      return cached;
+    }
+
+    const response = await fetchWithTimeout(
+      `${cleanBaseUrl}/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`,
+      {
+        headers: {
+          Authorization: `Basic ${basicAuth}`,
+          Accept: "application/json",
+        },
+      },
+    );
+
+    if (!response.ok) {
+      const errorSnippet = await readErrorSnippet(response);
+      throw new Error(`Jira createmeta API ${response.status}: ${errorSnippet}`);
+    }
+
+    const meta = (await response.json()) as JiraCreateMetaIssueTypesResponse;
+    const issueTypes = meta.issueTypes ?? meta.values ?? [];
+    const selected = pickPreferredIssueType(issueTypes, projectKey);
+
+    this.issueTypeCache.set(projectKey, selected);
+    return selected;
   }
 }
