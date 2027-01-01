@@ -229,12 +229,12 @@ export function App() {
     return Boolean(updated);
   }
 
-  async function handleIngest(title: string, threadText: string) {
+  async function handleIngest(title: string, threadText: string): Promise<boolean> {
     if (!user) {
-      return;
+      return false;
     }
 
-    await runAction(async () => {
+    const ok = await runAction(async () => {
       await opsgateApi.ingestThread({
         projectId: selectedProjectId,
         author: user.email,
@@ -242,7 +242,10 @@ export function App() {
         messages: parseThreadLines(threadText),
       });
       await refreshData(user, selectedProjectId);
+      return true;
     });
+
+    return Boolean(ok);
   }
 
   async function handleDecision(run: RunRecord, decision: ApprovalDecision) {

@@ -13,7 +13,7 @@ interface RunsTabProps {
   canOperate: boolean;
   canRecordResolution: boolean;
   busy: boolean;
-  onIngest: (title: string, threadText: string) => Promise<void>;
+  onIngest: (title: string, threadText: string) => Promise<boolean>;
   onDecision: (run: RunRecord, decision: ApprovalDecision) => Promise<void>;
   onRecordPublishCheckpoint: (runId: string, input: RecordPublishCheckpointInput) => Promise<boolean>;
   onRecordResolution: (runId: string, input: CreateResolutionInput) => Promise<boolean>;
@@ -30,8 +30,8 @@ export function RunsTab({
   onRecordPublishCheckpoint,
   onRecordResolution,
 }: RunsTabProps) {
-  const [title, setTitle] = useState(THREAD_PRESETS[0].title);
-  const [threadText, setThreadText] = useState(THREAD_PRESETS[0].thread);
+  const [title, setTitle] = useState("");
+  const [threadText, setThreadText] = useState("");
   const [resolvingRunId, setResolvingRunId] = useState<string | null>(null);
   const [rootCause, setRootCause] = useState("");
   const [fixSummary, setFixSummary] = useState("");
@@ -44,7 +44,11 @@ export function RunsTab({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    await onIngest(title, threadText);
+    const ok = await onIngest(title, threadText);
+    if (ok) {
+      setTitle("");
+      setThreadText("");
+    }
   }
 
   return (
@@ -79,6 +83,7 @@ export function RunsTab({
               <input
                 className="input"
                 style={{ marginBottom: 10, marginTop: 4 }}
+                placeholder="예: 결제 웹훅 타임아웃 장애 원인 분석 및 조치"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 required
@@ -87,6 +92,7 @@ export function RunsTab({
               <textarea
                 className="textarea"
                 style={{ marginBottom: 12, marginTop: 4 }}
+                placeholder={"작성자: 내용을 한 줄씩 입력하거나, 위 샘플 버튼으로 예시를 불러올 수 있습니다."}
                 value={threadText}
                 onChange={(event) => setThreadText(event.target.value)}
                 required
