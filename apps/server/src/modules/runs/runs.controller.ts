@@ -30,7 +30,7 @@ export class RunsController {
     description: "특정 프로젝트의 실행 목록만 필터링 (비워두면 전체 조회)",
     example: "proj_default",
   })
-  @ApiOperation({ summary: "멀티 에이전트 실행 히스토리 목록 조회 (projectId 격리 필터 지원)" })
+  @ApiOperation({ summary: "실행 이력 목록 조회 (projectId 격리 필터 지원)" })
   listRuns(@Query("projectId") projectId?: string) {
     return { runs: this.runs.list(projectId?.trim() || undefined) };
   }
@@ -58,7 +58,7 @@ export class RunsController {
   @Post("ingest")
   @Roles("owner", "approver")
   @ApiBody({ type: IngestThreadDto })
-  @ApiOperation({ summary: "채팅 스레드 수집 및 멀티 에이전트(Triage·Visualizer·Analyst) 실행" })
+  @ApiOperation({ summary: "스레드 입력 분석(분류·시각화·요약) 및 승인 대기 등록" })
   async ingest(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const input = parseOrThrow(IncomingThreadInputSchema, body, {
       layer: "controller:runs",
@@ -101,14 +101,18 @@ export class RunsController {
   @ApiOperation({
     summary: "발행 결과 불명(publish_uncertain) 실행 건에 이미 생성된 Notion URL·Jira 키 기록 및 남은 항목 이어서 발행",
   })
-  async recordPublishCheckpoint(@Param("id") id: string, @Body() body: unknown) {
+  async recordPublishCheckpoint(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @Req() req: AuthenticatedRequest,
+  ) {
     const input = parseOrThrow(RecordPublishCheckpointInputSchema, body, {
       layer: "controller:runs",
       publicMessage: "이미 생성된 Notion URL 또는 Jira 티켓 키(예: OPS-101) 형식을 확인해 주세요",
       runId: id,
     });
 
-    const run = await this.orchestrator.recordPublishCheckpoint(id, input);
+    const run = await this.orchestrator.recordPublishCheckpoint(id, input, req.user?.email ?? "unknown");
 
     return { run };
   }

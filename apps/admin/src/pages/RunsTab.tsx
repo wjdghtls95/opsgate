@@ -92,7 +92,7 @@ export function RunsTab({
                 required
               />
               <button className="btn primary" type="submit" disabled={busy} style={{ width: "100%" }}>
-                {busy ? "에이전트 분석 중..." : "멀티 에이전트 파이프라인 실행"}
+                {busy ? "분석 중..." : "스레드 분석 실행"}
               </button>
             </form>
           </>
@@ -127,15 +127,8 @@ export function RunsTab({
               </div>
 
               {run.analysis?.analysisSource === "fallback_on_error" && (
-                <div
-                  className="code-box"
-                  style={{
-                    marginBottom: 8,
-                    borderColor: "#d97706",
-                    color: "#fcd34d",
-                  }}
-                >
-                  <strong>⚠️ AI 분석 실패 → 고정 규칙 요약으로 대체됨</strong>
+                <div className="notice-warn">
+                  <strong>[경고] AI 분석 실패 — 고정 규칙 요약으로 대체됨</strong>
                   <div>
                     사유: {run.analysis.llmFailureReason ?? "LLM 호출 오류"} (에러 진단 탭에 기록됨 · 승인 전 내용을 직접
                     확인하세요)
@@ -144,15 +137,8 @@ export function RunsTab({
               )}
 
               {run.status === "publish_uncertain" && (
-                <div
-                  className="code-box"
-                  style={{
-                    marginBottom: 8,
-                    borderColor: "#ef4444",
-                    color: "#fca5a5",
-                  }}
-                >
-                  <strong>⚠️ 외부 발행 응답 끊김 — 중복 방지를 위해 자동 재시도 중단됨</strong>
+                <div className="notice-danger">
+                  <strong>[확인 필요] 외부 발행 응답 끊김 — 중복 방지를 위해 자동 재시도 중단됨</strong>
                   <div>
                     Notion·Jira에 이미 생성되었는지 먼저 확인하세요. 미생성이라면 Outbox 탭에서 재시도하고, 이미
                     생성되었다면 아래에서 키/URL을 기록해 해당 항목을 건너뛰고 나머지를 이어서 발행할 수 있습니다.
@@ -250,11 +236,11 @@ export function RunsTab({
                     <span>타당성: {run.analysis.estimate.feasible}</span>
                     <span>·</span>
                     <span>
-                      예상 공수: {run.analysis.estimate.effortHoursMin}~{run.analysis.estimate.effortHoursMax}시간
+                      기준 단가 공수: {run.analysis.estimate.effortHoursMin}~{run.analysis.estimate.effortHoursMax}시간
                     </span>
                     <span>·</span>
                     <span>
-                      예상 월 비용: {run.analysis.estimate.monthlyCostKrwMin.toLocaleString()}~
+                      기준 단가 월 비용: {run.analysis.estimate.monthlyCostKrwMin.toLocaleString()}~
                       {run.analysis.estimate.monthlyCostKrwMax.toLocaleString()}원
                     </span>
                     <span>·</span>
@@ -372,6 +358,15 @@ export function RunsTab({
                       {run.published.jiraKeys.length > 0 && (
                         <span className="badge live">Jira: {run.published.jiraKeys.join(", ")}</span>
                       )}
+                    </div>
+                  )}
+
+                  {run.published?.manualCheckpoints && run.published.manualCheckpoints.length > 0 && (
+                    <div className="muted" style={{ marginBottom: 8 }}>
+                      수동 체크포인트 기록:{" "}
+                      {run.published.manualCheckpoints
+                        .map((cp) => `${cp.target.toUpperCase()} ${cp.value} (${cp.actor})`)
+                        .join(" · ")}
                     </div>
                   )}
                 </div>

@@ -117,12 +117,21 @@ export const PublishInFlightStepSchema = z.object({
 });
 export type PublishInFlightStep = z.infer<typeof PublishInFlightStepSchema>;
 
+export const ManualPublishCheckpointSchema = z.object({
+  target: z.enum(["notion", "jira"]),
+  value: z.string(),
+  actor: z.string(),
+  recordedAt: z.string(),
+});
+export type ManualPublishCheckpoint = z.infer<typeof ManualPublishCheckpointSchema>;
+
 export const PublishedLinksSchema = z.object({
   notionUrl: z.string().optional(),
   jiraKeys: z.array(z.string()).default([]),
   jiraUrls: z.array(z.string()).default([]),
   messengerMessageId: z.string().optional(),
   inFlightStep: PublishInFlightStepSchema.optional(),
+  manualCheckpoints: z.array(ManualPublishCheckpointSchema).optional(),
 });
 export type PublishedLinks = z.infer<typeof PublishedLinksSchema>;
 

@@ -22,11 +22,11 @@ export function OutboxTab({ jobs, canOperate, busy, onRetry }: OutboxTabProps) {
   function handleRetryClick(job: OutboxJob) {
     if (isUncertainPublishJob(job)) {
       const confirmed = window.confirm(
-        "⚠️ 중복 생성 주의!\n\n" +
-          "이 발행 작업은 응답 끊김·게이트웨이 오류로 중단되었습니다.\n" +
+        "[중복 생성 주의]\n\n" +
+          "이 발행 작업은 응답 끊김 또는 게이트웨이 오류로 중단되었습니다.\n" +
           "외부 Notion/Jira에 이미 생성된 항목이 있다면 여기서 바로 재시도할 경우 중복 생성됩니다.\n\n" +
-          "• 이미 생성된 경우: [실행 & 승인 원장] 탭의 '이미 생성된 항목 기록 후 이어서 발행'을 사용하세요.\n" +
-          "• 실제로 미생성임을 확인한 경우에만 [확인]을 눌러 재시도하세요.",
+          "- 이미 생성된 경우: [실행 & 승인 원장] 탭의 '이미 생성된 항목 기록 후 이어서 발행'을 사용하세요.\n" +
+          "- 실제로 미생성임을 확인한 경우에만 [확인]을 눌러 재시도하세요.",
       );
       if (!confirmed) {
         return;
@@ -68,7 +68,7 @@ export function OutboxTab({ jobs, canOperate, busy, onRetry }: OutboxTabProps) {
                     <span className={`badge ${job.status}`}>{job.status}</span>
                     {uncertain && (
                       <div style={{ marginTop: 4 }}>
-                        <span className="badge high">⚠️ 중복 생성 주의</span>
+                        <span className="badge high">중복 생성 주의</span>
                       </div>
                     )}
                   </td>

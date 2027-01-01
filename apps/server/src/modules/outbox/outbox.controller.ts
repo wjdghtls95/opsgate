@@ -44,7 +44,7 @@ export class OutboxController {
   @ApiParam({ name: "id", description: "재시도할 Outbox 작업 ID", example: "out_example" })
   @ApiOperation({ summary: "실패 또는 DLQ Outbox 작업 재큐잉 및 즉시 재발송" })
   async retry(@Param("id") id: string) {
-    const existing = this.outbox.list(undefined, 500).find((entry) => entry.id === id);
+    const existing = this.outbox.findById(id);
     if (existing?.target === "publish" && this.publisher) {
       try {
         const payload = JSON.parse(existing.payloadJson) as { runId?: string };

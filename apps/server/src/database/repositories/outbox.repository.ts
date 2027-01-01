@@ -84,6 +84,14 @@ export class OutboxRepository {
     return rows.map((row) => this.mapRow(row));
   }
 
+  findById(id: string): OutboxJob | null {
+    const row = this.sqlite.db
+      .prepare("SELECT * FROM outbox WHERE id = ?")
+      .get(id) as OutboxRow | undefined;
+
+    return row ? this.mapRow(row) : null;
+  }
+
   findByIdempotencyKey(idempotencyKey: string): OutboxJob | null {
     const row = this.sqlite.db
       .prepare("SELECT * FROM outbox WHERE idempotency_key = ?")

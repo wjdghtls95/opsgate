@@ -58,6 +58,22 @@ export function App() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      return window.localStorage.getItem("opsgate_theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("opsgate_theme", theme);
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [theme]);
 
   const refreshData = useCallback(async (activeUser: UserPublic, projectId: string) => {
     const [projectsRes, connectorsRes, runsRes, outboxRes, guardrailsRes] = await Promise.all([
@@ -515,6 +531,8 @@ export function App() {
       <HeaderBar
         user={user}
         busy={busy}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
         onRefresh={() => void refreshData(user, selectedProjectId)}
         onLogout={() => void handleLogout()}
       />

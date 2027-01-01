@@ -256,4 +256,63 @@ describe("Graceful Shutdown Drain & Crash-Safe inFlightStep Recovery (Option A)"
     expect(afterManualRetry.body.run.published.jiraKeys).toEqual(["OPS-101", "OPS-102"]);
     expect(remoteCreated).toEqual(["OPS-101", "OPS-102"]);
   });
+
+  it("rejects manual Outbox retry with 409 PUBLISH_ALREADY_IN_PROGRESS while a publish is actively running", async () => {
+    let notifyInFlight!: () => void;
+    let releaseJira!: () => void;
+    const inFlight = new Promise<void>((resolve) => {
+      notifyInFlight = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseJira = resolve;
+    });
+
+    const slowTracker: TrackerAdapter = {
+      name: "gated-jira",
+      isLive: false,
+      async createTicket(): Promise<CreatedTicket> {
+        notifyInFlight();
+        await gate;
+        return { key: "OPS-901", url: "https://example.atlassian.net/browse/OPS-901" };
+      },
+    };
+
+    const ctx = await createTestApp({}, { tracker: slowTracker });
+    contexts.push(ctx);
+
+    const ingested = await request(ctx.app.getHttpServer())
+      .post("/api/runs/ingest")
+      .set("Cookie", ctx.ownerCookie)
+      .send({
+        title: "동시 재시도 409 가드 검증",
+        messages: [{ author: "ops", content: "결제 점검" }],
+      })
+      .expect(201);
+
+    const runId = ingested.body.run.id as string;
+    const payloadHash = ingested.body.run.payloadHash as string;
+
+    const approvePromise = request(ctx.app.getHttpServer())
+      .post(`/api/runs/${runId}/approve`)
+      .set("Cookie", ctx.ownerCookie)
+      .send({ decision: "approved", expectedHash: payloadHash })
+      .then((res) => res);
+
+    await inFlight;
+
+    const outboxJob = ctx.app.get(OutboxRepository).findByIdempotencyKey(`publish:proj_default:${runId}:${payloadHash}`);
+    expect(outboxJob).not.toBeNull();
+
+    // Attempt manual retry while publish is actively in-flight -> MUST return 409!
+    const retryRes = await request(ctx.app.getHttpServer())
+      .post(`/api/outbox/${outboxJob!.id}/retry`)
+      .set("Cookie", ctx.ownerCookie)
+      .expect(409);
+    expect(retryRes.body.code).toBe("PUBLISH_ALREADY_IN_PROGRESS");
+
+    releaseJira();
+    const approveRes = await approvePromise;
+    expect(approveRes.status).toBe(201);
+    expect(approveRes.body.run.status).toBe("published");
+  });
 });

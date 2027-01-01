@@ -2,32 +2,33 @@
 
 # OpsGate
 
-키값만 연결하면 메신저(Discord 등) 대화를 **분류(Triage) → 분석(타당성·비용·공수) → 자동 시각화(차트·Mermaid) → 해시 바인딩 1클릭 승인 게이트 → Notion·Jira 동시 등록**까지 자동 처리하는 오픈소스 셀프호스팅 멀티 에이전트 관제 엔진입니다.
-외부 API 키 없이도 **로컬 Mock 모드**로 즉시 전체 흐름을 실행해 볼 수 있습니다.
+NestJS, React, Node SQLite 기반 셀프호스팅 운영 관제 도구입니다.
+어드민 콘솔 또는 `POST /api/runs/ingest` API로 스레드 대화를 전달하면 **분류 -> 요약·기준 단가 추정 -> 차트/다이어그램 생성 -> 필수 1클릭 사람 승인 -> Notion & Jira 발행** 흐름을 처리합니다. 외부 API 키 없이 로컬 Mock 모드로도 실행할 수 있습니다.
 
 ![OpsGate 실행 데모 (Mock 모드)](./docs/assets/opsgate-demo.gif)
 
-> 고화질 전체 실행 영상: [docs/assets/opsgate-demo.mp4](./docs/assets/opsgate-demo.mp4)
+> 전체 실행 영상: [docs/assets/opsgate-demo.mp4](./docs/assets/opsgate-demo.mp4)
 
 ---
 
-## 핵심 기능 (v0.1)
+## 주요 구성
 
-- **모듈형 NestJS (TypeScript strict) 백엔드**: 8개 Feature Module(`system`, `auth`/`users`, `projects`, `runs`, `outbox`, `webhooks`, `errors`, `agents`) + 도메인별 SQLite Repository 7개(`node:sqlite`, WAL 모드, FK 강제)
-- **멀티 프로젝트 격리**: 하나의 OpsGate 인스턴스에서 여러 프로젝트(`projects`)의 실행 원장·Outbox·에러 로그를 `projectId` 단위로 분리 관리
-- **초기 최고 관리자(`owner`) 부트스트랩 + RBAC**: 최초 기동 시 1개의 `owner` 계정 생성 → 어드민에서 추가 계정 발급·권한 변경(`owner` / `approver` / `viewer`)·계정 삭제(기존 세션 즉시 만료)·`owner` 본인 비밀번호 변경 지원
-- **8중 보안 방어선**:
-  - Node `scrypt` 비밀번호 해시, `HttpOnly` SHA-256 DB 세션 쿠키, 전역 `RolesGuard` (`APP_GUARD`)
-  - 로그인 브루트포스 방어(`429`) + 1만 버킷 메모리 상한(로컬 `development`에서는 자동 해제, `test`·`production`에서는 강제 활성)
-  - 256KB 본문 제한(`413`), 보안 헤더(`CSP`, `X-Frame-Options: DENY`, `nosniff`), SSRF 내부망 URL 차단
-  - Discord Ed25519 서명 + 5분 리플레이 차단
-  - LLM 호출 및 내부 에러 로그 기록 전 PII·API 키 자동 마스킹
-- **대외/내부 에러 분리**: 대외 API 응답에는 깔끔한 `404`/`500`과 `traceId`만 반환하고, 내부 어드민(`error_logs`)에서만 발생 계층·예외명·마스킹된 원인·스택트레이스 추적
-- **`.env` 플러그인 어댑터 (Live / Mock 자동 전환)**:
-  - **LLM**: Anthropic API(`ANTHROPIC_API_KEY`), OpenAI(`OPENAI_API_KEY`), Gemini(`GEMINI_API_KEY`), Ollama(`OLLAMA_BASE_URL`), 로컬 Claude CLI(`OPSGATE_LLM_PROVIDER=claude-cli`, `--tools ""` 격리)
-  - **메신저 · 문서 · 트래커**: Discord, Notion, Jira — 키를 넣은 커넥터만 자동으로 `live` 전환, 비워 둔 커넥터는 `mock`으로 함께 동작
-- **오픈소스 유출 차단 & 네이티브 Git 훅**: `pnpm check:oss`가 Git 추적·비무시 미추적·강제 스테이징 파일을 스캔하며, `.githooks/`가 외부 패키지 0개로 `check:oss`·스테이징 ESLint·`vitest related`·Conventional Commits를 자동 검증
-- **퍼포먼스 Before → After 실측 & PNG 리포트 (`pnpm metrics:check` / `pnpm metrics:save`)**: 실제 NestJS HTTP API(`p50`/`p95`/`RPS`), 테스트 속도, 번들 크기를 기준선 대비 비교하고 2x PNG 리포트([metrics/latest-report.png](./metrics/latest-report.png)) 자동 생성
+- **모듈형 NestJS 백엔드**: 도메인별 모듈(`system`, `auth`/`users`, `projects`, `runs`, `guardrails`, `outbox`, `webhooks`, `errors`, `agents`)과 Node 내장 `node:sqlite`(WAL 모드, `PRAGMA user_version` 순차 마이그레이션 및 사전 `VACUUM INTO` 백업)
+- **프로젝트 단위 격리**: 단일 인스턴스에서 여러 프로젝트의 실행 원장, 재발 방지 규칙, Outbox, 에러 로그를 `projectId` 단위로 분리 관리
+- **권한 관리 (RBAC)**: `.env` 기본 비밀번호 없이 최초 웹 설정으로 `owner` 1명 생성 후 `owner` / `approver` / `developer` / `viewer` 계정 관리 및 즉시 세션 만료 지원
+- **보안 설정**:
+  - Node `scrypt` 비밀번호 해시, `HttpOnly` SHA-256 DB 세션 쿠키(`production` 기본 `Secure`), 전역 `RolesGuard`
+  - 로그인 시도 제한(`429`, 최대 10,000 버킷 상한)
+  - 256KB 요청 본문 제한(`413`), 보안 응답 헤더(`CSP`, `X-Frame-Options: DENY`, `nosniff`), SSRF 내부망 차단
+  - Discord Ed25519 서명 검증 + 5분 리플레이 차단 + `DISCORD_APPROVER_IDS` 승인자 제한
+  - 제목·대화·LLM 프롬프트·외부 발행·내부 에러 로그 전반의 개인정보 및 API 키 자동 마스킹
+- **에러 분리**: 외부 응답에는 `404`/`500`과 `traceId`만 반환하고, 내부 `error_logs`에 마스킹된 원인과 스택을 기록
+- **발행 안정성**: `risks`와 발행 대상을 포함한 승인 해시 검증, Jira 티켓 단건 체크포인트, 정상 종료 드레인(`SIGTERM`), 강제 종료 대비 `inFlightStep` 감지 및 수동 체크포인트 복구(`POST /api/runs/:id/publish-checkpoint`)
+- **재발 방지 규칙 (Guardrails)**: 장애 해결 기록(`owner`/`developer`) → 사람 확정 규칙(`owner`)만 데이터 영역으로 주입 및 로컬 `.gitignore` 스냅샷(`data/guardrails/<slug>.md`) 자동 덮어쓰기
+- **`.env` 어댑터 전환**:
+  - **LLM**: Anthropic API(`ANTHROPIC_API_KEY`), OpenAI(`OPENAI_API_KEY`), Gemini(`GEMINI_API_KEY`), Ollama(`OLLAMA_BASE_URL`), 로컬 Claude CLI(`OPSGATE_LLM_PROVIDER=claude-cli`, `--tools ""`)
+  - **메신저 · 문서 · 트래커**: Discord(알림 발송 + `POST /webhooks/discord` 버튼 승인), Notion, Jira — 미설정 항목은 Mock 모드로 동작
+- **유출 스캔 및 성능 측정**: `pnpm check:oss`로 커밋 전 시크릿·PII 검사, `pnpm metrics:check`로 API 응답·테스트·번들 크기 측정([metrics/latest-report.png](./metrics/latest-report.png))
 
 ---
 

@@ -251,8 +251,8 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
       const safeTitle = maskSensitiveData(updatedRun.title);
       const content =
         input.decision === "held"
-          ? `⏸️ **[OpsGate 보류]** ${safeTitle} (담당: ${actor.label}${input.reason ? `, 사유: ${maskSensitiveData(input.reason)}` : ""})`
-          : `⛔ **[OpsGate 거부]** ${safeTitle} (담당: ${actor.label}, 사유: ${maskSensitiveData(input.reason ?? "")})`;
+          ? `**[OpsGate 보류]** ${safeTitle} (담당: ${actor.label}${input.reason ? `, 사유: ${maskSensitiveData(input.reason)}` : ""})`
+          : `**[OpsGate 거부]** ${safeTitle} (담당: ${actor.label}, 사유: ${maskSensitiveData(input.reason ?? "")})`;
 
       const project = this.projects.findById(updatedRun.projectId);
       const messengerTarget = resolveProjectMessengerTarget(updatedRun, project);
@@ -330,7 +330,11 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
    * records an already-created external Notion URL and/or Jira ticket key into the run checkpoint so
    * PublisherService skips the already-created item and resumes remaining items with zero duplicates.
    */
-  async recordPublishCheckpoint(runId: string, input: RecordPublishCheckpointInput): Promise<RunRecord> {
+  async recordPublishCheckpoint(
+    runId: string,
+    input: RecordPublishCheckpointInput,
+    actor = "unknown",
+  ): Promise<RunRecord> {
     const { updatedRun, publishJobId } = this.sqlite.transaction(() => {
       const existingRun = this.runs.findById(runId);
 
@@ -375,6 +379,8 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
       let notionUrl = existingLinks.notionUrl;
       const jiraKeys = [...(existingLinks.jiraKeys ?? [])];
       const jiraUrls = [...(existingLinks.jiraUrls ?? [])];
+      const manualCheckpoints = [...(existingLinks.manualCheckpoints ?? [])];
+      const recordedAt = new Date().toISOString();
 
       if (input.notionUrl) {
         let normalizedNotionUrl: string;
@@ -405,10 +411,32 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
         }
 
         notionUrl = normalizedNotionUrl;
+        manualCheckpoints.push({
+          target: "notion",
+          value: normalizedNotionUrl,
+          actor,
+          recordedAt,
+        });
       }
 
       if (input.jiraKey) {
         const cleanKey = input.jiraKey.trim();
+
+        const expectedProjectKey = existingRun.publishTargets?.jiraProjectKey?.trim();
+        if (expectedProjectKey) {
+          const enteredPrefix = cleanKey.split("-")[0]?.toUpperCase();
+          if (enteredPrefix !== expectedProjectKey.toUpperCase()) {
+            throw new AppError({
+              code: "CHECKPOINT_PROJECT_MISMATCH",
+              httpStatus: 400,
+              layer: "service:orchestrator",
+              internalMessage: `Jira checkpoint key ${cleanKey} does not match approved project ${expectedProjectKey} on run ${runId}`,
+              publicMessage: `입력한 Jira 티켓 키(${cleanKey})가 승인된 프로젝트(${expectedProjectKey})와 일치하지 않습니다`,
+              projectId: existingRun.projectId,
+              runId,
+            });
+          }
+        }
 
         if (jiraKeys.includes(cleanKey)) {
           throw new AppError({
@@ -455,6 +483,12 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
 
         jiraKeys.push(cleanKey);
         jiraUrls.push(resolvedJiraUrl);
+        manualCheckpoints.push({
+          target: "jira",
+          value: cleanKey,
+          actor,
+          recordedAt,
+        });
       }
 
       const nextPublished: PublishedLinks = {
@@ -462,6 +496,7 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
         ...(notionUrl ? { notionUrl } : {}),
         jiraKeys,
         jiraUrls,
+        ...(manualCheckpoints.length > 0 ? { manualCheckpoints } : {}),
       };
       delete nextPublished.inFlightStep;
 
@@ -591,22 +626,25 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
       const safeTitle = maskSensitiveData(awaiting.title);
       const analysisSourceLine =
         analysis.analysisSource === "fallback_on_error"
-          ? `⚠️ **[경고: AI 분석 실패 — 고정 규칙 요약으로 대체됨]** 사유: ${maskSensitiveData(analysis.llmFailureReason ?? "LLM 호출 오류")}`
+          ? `**[경고: AI 분석 실패 — 고정 규칙 요약으로 대체됨]** 사유: ${maskSensitiveData(analysis.llmFailureReason ?? "LLM 호출 오류")}`
           : analysis.analysisSource === "rule_demo"
-            ? `- 분석 출처: 고정 규칙 데모 (\`${analysis.llmProvider ?? "local-rule-demo"}\`)`
+            ? `- 분석 출처: 규칙 데모 (\`${analysis.llmProvider ?? "local-rule-demo"}\`)`
             : analysis.analysisSource === "llm"
               ? `- 분석 출처: AI (\`${analysis.llmProvider ?? "llm"}\`)`
               : null;
 
       const previewText = [
-        `🔎 **[OpsGate 검토 요청]** ${safeTitle}`,
+        `**[OpsGate 검토 요청]** ${safeTitle}`,
         ...(analysisSourceLine ? [analysisSourceLine] : []),
         `- 프로젝트: \`${awaiting.projectId}\` | 분류: \`${triageResult.category}\` | 위험도: **${triageResult.riskLevel.toUpperCase()}**`,
         `- 발행 대상: ${targetSummary} | 해시: \`${awaiting.payloadHash}\``,
         `- 사유: ${triageResult.approvalReasons.join(" / ")}`,
-        `- 타당성: \`${analysis.estimate.feasible}\` | 공수: ${analysis.estimate.effortHoursMin}~${analysis.estimate.effortHoursMax}h | 월 비용: ${analysis.estimate.monthlyCostKrwMin.toLocaleString()}~${analysis.estimate.monthlyCostKrwMax.toLocaleString()}원`,
+        `- 타당성: \`${analysis.estimate.feasible}\` | 기준 단가 공수: ${analysis.estimate.effortHoursMin}~${analysis.estimate.effortHoursMax}h | 기준 단가 월 비용: ${analysis.estimate.monthlyCostKrwMin.toLocaleString()}~${analysis.estimate.monthlyCostKrwMax.toLocaleString()}원`,
         `- 배경: ${maskSensitiveData(analysis.background).slice(0, 240)}`,
         `- 결정 사항: ${maskSensitiveData(analysis.decisions.join(" / ")).slice(0, 240)}`,
+        ...(analysis.risks.length > 0
+          ? [`- 리스크: ${maskSensitiveData(analysis.risks.join(" / ")).slice(0, 240)}`]
+          : []),
         `- 액션 아이템: ${maskSensitiveData(analysis.actionItems.map((item) => `[${item.priority}/${item.ownerRole}] ${item.title}`).join(" / ")).slice(0, 300)}`,
         `※ 전체 결정·액션 상세·리스크는 어드민 콘솔에서 확인 후 승인하세요.`,
       ].join("\n");

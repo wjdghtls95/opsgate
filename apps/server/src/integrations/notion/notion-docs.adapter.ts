@@ -107,12 +107,19 @@ export class NotionDocsAdapter implements DocsAdapter {
       paragraphBlock(maskSensitiveData(report.background)),
       headingBlock("2. 결정 사항"),
       ...report.decisions.map((decision) => bulletBlock(maskSensitiveData(decision))),
-      headingBlock("3. 타당성·비용·리소스 추정"),
-      paragraphBlock(estimateSummary),
     ];
 
+    if (report.risks.length > 0) {
+      children.push(headingBlock("3. 리스크 및 확인 사항"));
+      children.push(...report.risks.map((risk) => bulletBlock(maskSensitiveData(risk))));
+    }
+
+    const estimateSectionNo = report.risks.length > 0 ? 4 : 3;
+    children.push(headingBlock(`${estimateSectionNo}. 타당성·비용·리소스 추정 (기준 단가표)`));
+    children.push(paragraphBlock(estimateSummary));
+
     if (report.visual.kind !== "none" && report.visual.previewUrl) {
-      children.push(headingBlock(`4. 시각화 (${report.visual.title})`));
+      children.push(headingBlock(`${estimateSectionNo + 1}. 시각화 (${report.visual.title})`));
       children.push(imageBlock(report.visual.previewUrl));
     }
 

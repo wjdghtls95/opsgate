@@ -201,8 +201,8 @@ export function GuardrailsTab({
               <p style={{ margin: "6px 0", fontSize: 14, fontWeight: 500 }}>{rule.ruleText}</p>
 
               {rule.policyWarning && (
-                <div className="alert-error" style={{ margin: "8px 0", padding: "8px 10px", fontSize: 12 }}>
-                  ⚠️ {rule.policyWarning}
+                <div className="notice-danger" style={{ margin: "8px 0" }}>
+                  [주의] {rule.policyWarning}
                 </div>
               )}
 

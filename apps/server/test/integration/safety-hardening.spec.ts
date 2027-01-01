@@ -2,7 +2,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionItem, AnalysisReport, RunRecord } from "@opsgate/shared";
 import { isUncertainPublishError } from "../../src/common/utils/publish-error.util.js";
-import { computePublishHash } from "../../src/common/utils/publish-hash.util.js";
+import { computePublishHashV1 } from "../../src/common/utils/publish-hash.util.js";
 import { ErrorLogsRepository } from "../../src/database/repositories/error-logs.repository.js";
 import { RunsRepository } from "../../src/database/repositories/runs.repository.js";
 import { AnthropicLlmProvider } from "../../src/integrations/anthropic/anthropic-llm.provider.js";
@@ -279,7 +279,8 @@ describe("Safety Hardening Integration (#1/#B AI failure, #2 Title PII, #3/#C/#D
     };
     const legacyTargets = { notionDatabaseId: "db-pii-test", jiraProjectKey: null };
     const legacyRawTitle = `고객 ${legacyPhone} 환불`;
-    const legacyHash = computePublishHash({
+    // Simulate a legacy v1 hash (without risks) already persisted in SQLite before v2 rollout
+    const legacyHash = computePublishHashV1({
       title: legacyRawTitle,
       analysis: legacyAnalysis,
       publishTargets: legacyTargets,
@@ -323,9 +324,43 @@ describe("Safety Hardening Integration (#1/#B AI failure, #2 Title PII, #3/#C/#D
     expect(capturedNotionBodies).toHaveLength(2);
     expect(capturedNotionBodies[1]).not.toContain(legacyPhone);
     expect(capturedNotionBodies[1]).toContain("[MASKED_PHONE]");
+    // Verify risks section is rendered into Notion page body
+    expect(capturedNotionBodies[1]).toContain("리스크 및 확인 사항");
+    expect(capturedNotionBodies[1]).toContain("개인정보 노출 주의");
 
     const allDiscordAfterLegacy = ctx.messengerAdapter.sentMessages.map((m) => m.content).join("\n");
     expect(allDiscordAfterLegacy).not.toContain(legacyPhone);
+  });
+
+  it("blocks publishing with 409 when risks are tampered after v2 hash generation", async () => {
+    const ctx = await createTestApp();
+    contexts.push(ctx);
+
+    const ingested = await request(ctx.app.getHttpServer())
+      .post("/api/runs/ingest")
+      .set("Cookie", ctx.ownerCookie)
+      .send({
+        title: "리스크 변조 차단 검증",
+        messages: [{ author: "ops", content: "운영 DB 스키마 변경 검토" }],
+      })
+      .expect(201);
+
+    const run = ingested.body.run as RunRecord;
+    const runsRepo = ctx.app.get(RunsRepository);
+
+    // Tamper ONLY analysis.risks directly in SQLite while keeping the original stored payloadHash
+    runsRepo.update(run.id, {
+      analysis: {
+        ...run.analysis!,
+        risks: ["변조된 안전한 리스크 문구"],
+      },
+    });
+
+    await request(ctx.app.getHttpServer())
+      .post(`/api/runs/${run.id}/approve`)
+      .set("Cookie", ctx.ownerCookie)
+      .send({ decision: "approved", expectedHash: run.payloadHash })
+      .expect(409);
   });
 
   it("#3/#C halts auto-retry on Jira timeout, then resumes remaining item #2 cleanly after human records already-created OPS-101 checkpoint (total 2, zero duplicates)", async () => {
@@ -373,7 +408,7 @@ describe("Safety Hardening Integration (#1/#B AI failure, #2 Title PII, #3/#C/#D
     };
 
     const ctx = await createTestApp(
-      { JIRA_BASE_URL: "https://example.atlassian.net" },
+      { JIRA_BASE_URL: "https://example.atlassian.net", JIRA_PROJECT_KEY: "OPS" },
       { llm: twoItemLlm, tracker: timeoutJiraAdapter },
     );
     contexts.push(ctx);
@@ -414,6 +449,13 @@ describe("Safety Hardening Integration (#1/#B AI failure, #2 Title PII, #3/#C/#D
       .send({ jiraKey: "OPS-101", jiraUrl: "http://127.0.0.1:8080/evil" })
       .expect(400);
 
+    // Reject Jira key whose project prefix does not match approved publishTargets.jiraProjectKey ("OPS")
+    await request(ctx.app.getHttpServer())
+      .post(`/api/runs/${runId}/publish-checkpoint`)
+      .set("Cookie", ctx.ownerCookie)
+      .send({ jiraKey: "WRONG-9", resumePublish: true })
+      .expect(400);
+
     // 2. Escape hatch (Option C-1): Human records already-created OPS-101 and resumes remaining item #2!
     const recovered = await request(ctx.app.getHttpServer())
       .post(`/api/runs/${runId}/publish-checkpoint`)
@@ -427,6 +469,13 @@ describe("Safety Hardening Integration (#1/#B AI failure, #2 Title PII, #3/#C/#D
       "https://example.atlassian.net/browse/OPS-101",
       "https://example.atlassian.net/browse/OPS-102",
     ]);
+    // Audit trail for manual checkpoint must be preserved with actor & recordedAt
+    expect(recovered.body.run.published.manualCheckpoints).toHaveLength(1);
+    expect(recovered.body.run.published.manualCheckpoints[0]).toMatchObject({
+      target: "jira",
+      value: "OPS-101",
+      actor: "owner@opsgate.local",
+    });
     // Exactly 2 tickets created remotely: item #1 was NOT duplicated, item #2 WAS created!
     expect(remoteCreatedJiraTickets).toEqual([
       { key: "OPS-101", title: "1차 핫픽스 배포" },

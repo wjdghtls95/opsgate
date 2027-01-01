@@ -132,8 +132,8 @@ function calcDelta(nowVal, prevVal, lowerIsBetter = true) {
 function fmtConsoleDiff(nowVal, prevVal, unitLabel, lowerIsBetter = true) {
   if (prevVal === undefined || prevVal === null) return `${nowVal}${unitLabel} (초기 기준)`;
   const d = calcDelta(nowVal, prevVal, lowerIsBetter);
-  const warn = lowerIsBetter && d.pct >= 30 && Math.abs(d.delta) >= 5 ? " ⚠️ 느려짐" : "";
-  const fast = lowerIsBetter && d.pct <= -15 ? " 🚀 개선" : !lowerIsBetter && d.pct >= 15 ? " 🚀 개선" : "";
+  const warn = lowerIsBetter && d.pct >= 30 && Math.abs(d.delta) >= 5 ? " [느려짐]" : "";
+  const fast = lowerIsBetter && d.pct <= -15 ? " [개선]" : !lowerIsBetter && d.pct >= 15 ? " [개선]" : "";
   return `${prevVal}${unitLabel} -> ${nowVal}${unitLabel} (${d.text})${warn}${fast}`;
 }
 
@@ -523,10 +523,10 @@ if (healthP95 > BUDGETS.healthP95Ms) budgetWarnings.push(`GET /api/health p95 ${
 if (ingestP95 > BUDGETS.ingestP95Ms) budgetWarnings.push(`POST /api/runs/ingest p95 ${ingestP95}ms > 예산 ${BUDGETS.ingestP95Ms}ms`);
 
 if (budgetWarnings.length > 0) {
-  console.warn("\n⚠️ [성능 예산 초과 경고]");
+  console.warn("\n[WARN] 성능 예산 초과:");
   for (const w of budgetWarnings) console.warn(`  - ${w}`);
 } else {
-  console.log("\n✅ 모든 API 응답·테스트·번들 예산 범위 안입니다.");
+  console.log("\n[PASS] 모든 API 응답·테스트·번들 예산 범위 안입니다.");
 }
 
 // ---- Render HTML + Retina PNG Screenshot ----
@@ -539,9 +539,9 @@ writeFileSync(LATEST_HTML_PATH, html, "utf8");
 
 const shot = captureScreenshot(LATEST_HTML_PATH, LATEST_PNG_PATH);
 if (shot.captured) {
-  console.log(`\n📸 리포트 스크린샷 생성 완료: metrics/latest-report.png`);
+  console.log(`\n[INFO] 리포트 스크린샷 생성: metrics/latest-report.png`);
 } else {
-  console.log(`\n📄 HTML 리포트 생성 완료: metrics/latest-report.html (스크린샷 생략: ${shot.reason})`);
+  console.log(`\n[INFO] HTML 리포트 생성 완료: metrics/latest-report.html (스크린샷 생략: ${shot.reason})`);
 }
 
 if (mode === "save") {
@@ -549,9 +549,9 @@ if (mode === "save") {
   const archiveName = `${stamp}-${slugify(label)}`;
   if (shot.captured) {
     copyFileSync(LATEST_PNG_PATH, join(SCREENSHOTS_DIR, `${archiveName}.png`));
-    console.log(`🗂️ 스크린샷 이력 보관: metrics/screenshots/${archiveName}.png`);
+    console.log(`[INFO] 스크린샷 이력 보관: metrics/screenshots/${archiveName}.png`);
   }
   writeFileSync(BASELINE_PATH, JSON.stringify(current, null, 2) + "\n");
   appendFileSync(HISTORY_PATH, JSON.stringify(current) + "\n");
-  console.log(`💾 기준선 저장 완료: metrics/baseline.json (label: "${label}")`);
+  console.log(`[INFO] 기준선 저장 완료: metrics/baseline.json (label: "${label}")`);
 }

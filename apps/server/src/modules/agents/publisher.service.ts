@@ -4,7 +4,7 @@ import { DOCS_ADAPTER_TOKEN, TRACKER_ADAPTER_TOKEN } from "../../common/constant
 import { AppError } from "../../common/errors/app.error.js";
 import { maskSensitiveData } from "../../common/utils/masking.util.js";
 import { isUncertainPublishError, toUncertainPublishError } from "../../common/utils/publish-error.util.js";
-import { computePublishHash } from "../../common/utils/publish-hash.util.js";
+import { matchesPublishHash } from "../../common/utils/publish-hash.util.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { ProjectsRepository } from "../../database/repositories/projects.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
@@ -335,7 +335,7 @@ export class PublisherService implements BeforeApplicationShutdown {
         .join(", ");
 
       const summaryMessage = [
-        `✅ **[OpsGate 등록 완료]** ${maskSensitiveData(latestRun.title)}`,
+        `**[OpsGate 등록 완료]** ${maskSensitiveData(latestRun.title)}`,
         `- Project: \`${latestRun.projectId}\` | Run: \`${latestRun.id}\` | 분류: \`${latestRun.triage?.category ?? "general"}\``,
         `- Notion 문서: ${notionUrl}`,
         jiraKeys.length > 0 ? `- Jira 티켓: ${jiraLinksMarkdown}` : "",
@@ -362,6 +362,9 @@ export class PublisherService implements BeforeApplicationShutdown {
         jiraKeys,
         jiraUrls,
         messengerMessageId: job.id,
+        ...(currentLinks.manualCheckpoints?.length
+          ? { manualCheckpoints: currentLinks.manualCheckpoints }
+          : {}),
       };
 
       this.runs.update(latestRun.id, { status: "published", published: links });
@@ -386,17 +389,20 @@ export class PublisherService implements BeforeApplicationShutdown {
     }
 
     if (run.publishTargets !== null) {
-      const recomputedHash = computePublishHash({
-        title: run.title,
-        analysis: report,
-        publishTargets: run.publishTargets,
-      });
-      if (recomputedHash !== run.payloadHash) {
+      const hashValid = matchesPublishHash(
+        {
+          title: run.title,
+          analysis: report,
+          publishTargets: run.publishTargets,
+        },
+        run.payloadHash,
+      );
+      if (!hashValid) {
         throw new AppError({
           code: "PUBLISH_CONTENT_TAMPERED",
           httpStatus: 409,
           layer: "service:publisher",
-          internalMessage: `Publish blocked for run ${run.id}: recomputedHash=${recomputedHash} !== stored=${run.payloadHash}`,
+          internalMessage: `Publish blocked for run ${run.id}: stored hash=${run.payloadHash} does not match approved content`,
           publicMessage: "저장된 분석 내용이 승인 해시와 일치하지 않아 발행을 차단했습니다",
           projectId: run.projectId,
           runId: run.id,

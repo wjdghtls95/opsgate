@@ -69,7 +69,7 @@ Notion is **outbound-only** — no public server or webhook is required.
 2. Name it (e.g., `OpsGate`), choose your workspace, select **Internal**, and click **Save**.
 3. Copy the **Internal Integration Secret** (`ntn_...`) → `NOTION_API_KEY`.
 4. In Notion, create (or open) a **Database (Full page)** where OpsGate will save reports (e.g., `OpsGate Reports`).
-5. **⚠️ Mandatory Step — Connect the integration to the database**:
+5. **[Required] Connect the integration to the database**:
    - Open the database page → click **`...`** (top-right) → **Connections** → select **`OpsGate`** → **Confirm**.
    - Without this step, Notion returns `401` or `404`.
 6. Copy the **32-character Database ID** from the database URL:

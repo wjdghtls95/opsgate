@@ -2,32 +2,33 @@
 
 # OpsGate
 
-An open-source, self-hosted multi-agent operations & engineering control plane.
-Plug in your API keys to turn messenger threads (Discord, etc.) into **Triage → Feasibility/Cost/Effort Analysis → Auto-Visualization (Charts & Mermaid) → Hash-Bound 1-Click Approval Gate → Simultaneous Notion & Jira Publishing** — or run immediately in **zero-key local Mock mode**.
+Self-hosted operations control plane built with NestJS, React, and Node SQLite.
+Submit thread conversations via `POST /api/runs/ingest` or the Admin console to run **Triage -> Rule/LLM Analysis (reference pricing table) -> Chart/Mermaid Generation -> Mandatory 1-Click Human Approval Gate -> Notion & Jira Publishing** — or test locally in zero-key Mock mode.
 
-![OpsGate Live Walkthrough (Mock Mode)](./docs/assets/opsgate-demo.gif)
+![OpsGate Walkthrough (Mock Mode)](./docs/assets/opsgate-demo.gif)
 
-> Full HD walkthrough video: [docs/assets/opsgate-demo.mp4](./docs/assets/opsgate-demo.mp4)
+> Full walkthrough video: [docs/assets/opsgate-demo.mp4](./docs/assets/opsgate-demo.mp4)
 
 ---
 
-## Core Features (v0.1)
+## Architecture & Capabilities
 
-- **Modular NestJS (TypeScript strict) Backend**: 8 feature modules (`system`, `auth`/`users`, `projects`, `runs`, `outbox`, `webhooks`, `errors`, `agents`) + 7 domain SQLite repositories (`node:sqlite`, WAL mode, foreign keys ON).
-- **Multi-Project Isolation**: Isolate runs, approval ledgers, outbox jobs, and error logs by `projectId` inside a single OpsGate instance.
-- **Bootstrap Owner + RBAC**: Creates 1 initial `owner` on first boot; manage users, roles (`owner` / `approver` / `viewer`), user deletion (with immediate session revocation), and owner password rotation inside the Admin UI.
-- **8-Layer Security Hardening**:
-  - Node `scrypt` password hashing, `HttpOnly` SHA-256 DB session cookies, global `RolesGuard` (`APP_GUARD`)
-  - Login brute-force protection (`429`) with bounded 10,000-bucket memory eviction (auto-relaxed in `development`, strictly enforced in `test` and `production`)
-  - 256 KB body limit (`413`), hardened HTTP headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`), SSRF private-IP/loopback blocking
-  - Discord Ed25519 signature verification + 5-minute replay protection
-  - Automatic PII & secret masking before LLM calls and internal error logging
-- **External vs. Internal Error Isolation**: External responses return only clean `404`/`500` + `traceId` (zero SQL/stack/secret leaks); internal `error_logs` store layer, exception name, masked cause, and stack trace for `owner`/`approver` diagnostics.
-- **Pluggable `.env` Adapters (Live / Mock Auto-Switch)**:
-  - **LLM**: Anthropic API (`ANTHROPIC_API_KEY`), OpenAI (`OPENAI_API_KEY`), Gemini (`GEMINI_API_KEY`), Ollama (`OLLAMA_BASE_URL`), or local Claude CLI (`OPSGATE_LLM_PROVIDER=claude-cli`, `--tools ""` sandboxed)
-  - **Messenger / Docs / Tracker**: Discord, Notion, Jira — leave any key empty to run smoothly with built-in Mock adapters.
-- **Open-Source Leak Guard & Native Git Hooks**: `pnpm check:oss` scans tracked, non-ignored untracked, and force-staged files; `.githooks/` enforces `check:oss`, staged ESLint, `vitest related`, and Conventional Commits with zero external hook dependencies.
-- **Automated Performance Benchmarks (`pnpm metrics:check` / `pnpm metrics:save`)**: Measures real NestJS HTTP latency (`p50`/`p95`/`RPS`), unit/integration test durations, and bundle size against baseline and renders a 2x PNG report ([metrics/latest-report.png](./metrics/latest-report.png)).
+- **Modular NestJS Backend**: Feature modules (`system`, `auth`/`users`, `projects`, `runs`, `guardrails`, `outbox`, `webhooks`, `errors`, `agents`) backed by Node built-in `node:sqlite` (WAL mode, sequential `PRAGMA user_version` migrations with pre-migration `VACUUM INTO` backups).
+- **Multi-Project Isolation**: Isolates runs, approval ledgers, guardrails, outbox jobs, and error logs by `projectId` inside a single instance.
+- **Role-Based Access Control**: First-run web setup creates 1 initial `owner` without default passwords in `.env`; manage `owner`, `approver`, `developer`, and `viewer` accounts with immediate session revocation.
+- **Security Controls**:
+  - Node `scrypt` password hashing, `HttpOnly` SHA-256 DB session cookies (`Secure` by default in `production`), global `RolesGuard`
+  - Login rate limiting (`429`) with bounded 10,000-bucket memory eviction
+  - 256 KB JSON body limit (`413`), security headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`), SSRF private-IP/loopback blocking
+  - Discord Ed25519 signature verification + 5-minute replay guard + fail-closed `DISCORD_APPROVER_IDS` allowlist
+  - Automatic PII and secret masking on titles, messages, LLM prompts, external publishes, and internal error logs
+- **Error Isolation**: Public responses return `404`/`500` + `traceId` without SQL/stack/secret leaks; internal `error_logs` retain masked diagnostics for `owner`/`approver`.
+- **Resilient Publishing**: Hash-bound approvals (including `risks` and resolved targets), per-ticket Jira checkpoints, graceful shutdown drain, crash-safe `inFlightStep` detection, and manual checkpoint recovery (`POST /api/runs/:id/publish-checkpoint`).
+- **Prevention Guardrails Loop**: Record post-incident resolutions (`owner`/`developer`), activate human-approved rules (`owner`), inject as data-only context, and auto-sync local `.gitignore`d markdown snapshots (`data/guardrails/<slug>.md`).
+- **Pluggable `.env` Adapters**:
+  - **LLM**: Anthropic API (`ANTHROPIC_API_KEY`), OpenAI (`OPENAI_API_KEY`), Gemini (`GEMINI_API_KEY`), Ollama (`OLLAMA_BASE_URL`), or local Claude CLI (`OPSGATE_LLM_PROVIDER=claude-cli`, `--tools ""`)
+  - **Messenger / Docs / Tracker**: Discord (outbound notifications + interactive button webhook on `POST /webhooks/discord`), Notion, Jira — unset connectors run in Mock mode.
+- **Leak Scanner & Benchmarks**: `pnpm check:oss` scans tracked, non-ignored untracked, and staged files; `pnpm metrics:check` tracks API latency, test duration, and bundle size ([metrics/latest-report.png](./metrics/latest-report.png)).
 
 ---
 
