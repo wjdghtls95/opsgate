@@ -9,6 +9,29 @@ const optionalTrimmed = z
   .transform((v) => v.trim())
   .optional();
 
+const optionalLinkUrl = z
+  .union([z.string().max(400), z.null()])
+  .transform((v) => {
+    if (v === null) {
+      return undefined;
+    }
+    const trimmed = v.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  })
+  .optional();
+
+export const ProjectOpsLinksSchema = z.object({
+  grafanaUrl: optionalLinkUrl,
+  logsUrl: optionalLinkUrl,
+  costUrl: optionalLinkUrl,
+  infraUrl: optionalLinkUrl,
+  runbookUrl: optionalLinkUrl,
+});
+export type ProjectOpsLinks = z.infer<typeof ProjectOpsLinksSchema>;
+
+export const UpdateProjectOpsLinksInputSchema = ProjectOpsLinksSchema;
+export type UpdateProjectOpsLinksInput = z.input<typeof UpdateProjectOpsLinksInputSchema>;
+
 export const CreateProjectInputSchema = z.object({
   slug: z
     .string()
@@ -27,6 +50,7 @@ export const CreateProjectInputSchema = z.object({
   ),
   jiraProjectKey: z.string().max(30).optional(),
   repoUrl: z.string().max(240).optional(),
+  opsLinks: ProjectOpsLinksSchema.optional(),
 });
 export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 
@@ -39,5 +63,6 @@ export interface ProjectRecord {
   notionDatabaseId: string | null;
   jiraProjectKey: string | null;
   repoUrl: string | null;
+  opsLinks: ProjectOpsLinks;
   createdAt: string;
 }

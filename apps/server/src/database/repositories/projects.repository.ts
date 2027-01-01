@@ -1,9 +1,62 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import type { CreateProjectInput, ProjectRecord } from "@opsgate/shared";
+import type { CreateProjectInput, ProjectOpsLinks, ProjectRecord } from "@opsgate/shared";
 import { AppError } from "../../common/errors/app.error.js";
 import { SqliteClientService } from "../sqlite-client.service.js";
 import type { ProjectRow } from "../types/database-rows.types.js";
+
+const OPS_LINK_KEYS: ReadonlyArray<keyof ProjectOpsLinks> = [
+  "grafanaUrl",
+  "logsUrl",
+  "costUrl",
+  "infraUrl",
+  "runbookUrl",
+];
+
+function compactOpsLinks(links: ProjectOpsLinks | undefined): ProjectOpsLinks {
+  const result: ProjectOpsLinks = {};
+  if (!links) {
+    return result;
+  }
+
+  for (const key of OPS_LINK_KEYS) {
+    const value = links[key]?.trim();
+    if (value) {
+      result[key] = value;
+    }
+  }
+
+  return result;
+}
+
+function serializeOpsLinks(links: ProjectOpsLinks | undefined): string | null {
+  const compacted = compactOpsLinks(links);
+  return Object.keys(compacted).length > 0 ? JSON.stringify(compacted) : null;
+}
+
+function parseOpsLinks(raw: string | null | undefined): ProjectOpsLinks {
+  if (!raw) {
+    return {};
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+
+    const result: ProjectOpsLinks = {};
+    for (const key of OPS_LINK_KEYS) {
+      const value = parsed[key];
+      if (typeof value === "string" && value.trim().length > 0) {
+        result[key] = value.trim();
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
 
 @Injectable()
 export class ProjectsRepository {
@@ -23,6 +76,23 @@ export class ProjectsRepository {
       .get(id) as ProjectRow | undefined;
 
     return row ? this.mapRow(row) : null;
+  }
+
+  findBySlug(slug: string): ProjectRecord | null {
+    const row = this.sqlite.db
+      .prepare("SELECT * FROM projects WHERE slug = ?")
+      .get(slug) as ProjectRow | undefined;
+
+    return row ? this.mapRow(row) : null;
+  }
+
+  findByIdOrSlug(ref: string): ProjectRecord | null {
+    const trimmed = ref.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    return this.findById(trimmed) ?? this.findBySlug(trimmed);
   }
 
   create(input: CreateProjectInput): ProjectRecord {
@@ -45,8 +115,8 @@ export class ProjectsRepository {
 
     this.sqlite.db
       .prepare(
-        `INSERT INTO projects (id, slug, name, description, discord_channel_id, notion_database_id, jira_project_key, repo_url, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO projects (id, slug, name, description, discord_channel_id, notion_database_id, jira_project_key, repo_url, ops_links_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -57,10 +127,30 @@ export class ProjectsRepository {
         input.notionDatabaseId ?? null,
         input.jiraProjectKey ?? null,
         input.repoUrl ?? null,
+        serializeOpsLinks(input.opsLinks),
         now,
       );
 
     return this.findById(id)!;
+  }
+
+  updateOpsLinks(projectId: string, nextLinks: ProjectOpsLinks): ProjectRecord {
+    const existing = this.findById(projectId);
+    if (!existing) {
+      throw new AppError({
+        code: "PROJECT_NOT_FOUND",
+        httpStatus: 404,
+        layer: "db:projects",
+        internalMessage: `Project not found: ${projectId}`,
+        publicMessage: "프로젝트를 찾을 수 없습니다",
+      });
+    }
+
+    this.sqlite.db
+      .prepare("UPDATE projects SET ops_links_json = ? WHERE id = ?")
+      .run(serializeOpsLinks(nextLinks), projectId);
+
+    return this.findById(projectId)!;
   }
 
   private mapRow(row: ProjectRow): ProjectRecord {
@@ -73,6 +163,7 @@ export class ProjectsRepository {
       notionDatabaseId: row.notion_database_id ?? null,
       jiraProjectKey: row.jira_project_key ?? null,
       repoUrl: row.repo_url ?? null,
+      opsLinks: parseOpsLinks(row.ops_links_json),
       createdAt: row.created_at,
     };
   }

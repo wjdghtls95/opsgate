@@ -89,6 +89,7 @@ pnpm dev
 | **Discord** | `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY`, `DISCORD_DEFAULT_CHANNEL_ID` | `POST /webhooks/discord`에서 Ed25519 + 5분 리플레이 검증 |
 | **Notion** | `NOTION_API_KEY`, `NOTION_DATABASE_ID` | 대상 Notion DB에 Integration 연결 필요 |
 | **Jira** | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` | 액션 아이템별 Task 티켓 생성 + Notion 역링크 포함 |
+| **알람 웹훅** | `OPSGATE_ALERT_WEBHOOK_SECRET` | `POST /webhooks/alerts`로 Alertmanager v4 및 범용·인프라 과금 알람 수신 (미설정 시 503 차단, Bearer / HMAC-SHA256 + 중복 방지) |
 
 ---
 

@@ -213,15 +213,41 @@ export class RunsRepository {
   }
 
   list(projectId?: string, limit = 50): RunRecord[] {
-    const rows = projectId
+    // Always surface all actionable runs (awaiting_approval / held / publish_uncertain) first
+    // so alert spikes never push pending approvals off the console, followed by up to `limit` other recent runs.
+    const actionableRows = projectId
       ? (this.sqlite.db
-          .prepare("SELECT * FROM runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?")
+          .prepare(
+            `SELECT * FROM runs
+             WHERE project_id = ? AND status IN ('awaiting_approval', 'held', 'publish_uncertain')
+             ORDER BY created_at DESC`,
+          )
+          .all(projectId) as unknown as RunRow[])
+      : (this.sqlite.db
+          .prepare(
+            `SELECT * FROM runs
+             WHERE status IN ('awaiting_approval', 'held', 'publish_uncertain')
+             ORDER BY created_at DESC`,
+          )
+          .all() as unknown as RunRow[]);
+
+    const otherRows = projectId
+      ? (this.sqlite.db
+          .prepare(
+            `SELECT * FROM runs
+             WHERE project_id = ? AND status NOT IN ('awaiting_approval', 'held', 'publish_uncertain')
+             ORDER BY created_at DESC LIMIT ?`,
+          )
           .all(projectId, limit) as unknown as RunRow[])
       : (this.sqlite.db
-          .prepare("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?")
+          .prepare(
+            `SELECT * FROM runs
+             WHERE status NOT IN ('awaiting_approval', 'held', 'publish_uncertain')
+             ORDER BY created_at DESC LIMIT ?`,
+          )
           .all(limit) as unknown as RunRow[]);
 
-    return rows.map((row) => this.mapRun(row));
+    return [...actionableRows, ...otherRows].map((row) => this.mapRun(row));
   }
 
   /**

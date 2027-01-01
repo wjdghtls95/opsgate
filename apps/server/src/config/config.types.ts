@@ -28,6 +28,8 @@ export interface OpsGateConfig {
   discordApplicationId?: string;
   discordDefaultChannelId?: string;
   discordApproverIds: string[];
+  alertWebhookSecret?: string;
+  alertWebhookRpm: number;
   notionApiKey?: string;
   notionDatabaseId?: string;
   jiraBaseUrl?: string;

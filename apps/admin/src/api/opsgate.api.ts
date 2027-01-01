@@ -9,6 +9,7 @@ import type {
   RecordPublishCheckpointInput,
   SupersedeGuardrailInput,
   ThreadMessageInput,
+  UpdateProjectOpsLinksInput,
   UserRole,
 } from "@opsgate/shared";
 import { apiJson } from "./api-client";
@@ -64,6 +65,12 @@ export const opsgateApi = {
   createProject: (input: CreateProjectInput) =>
     apiJson<ProjectResponse>("/api/projects", {
       method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  updateProjectOpsLinks: (projectId: string, input: UpdateProjectOpsLinksInput) =>
+    apiJson<ProjectResponse>(`/api/projects/${encodeURIComponent(projectId)}/ops-links`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     }),
 

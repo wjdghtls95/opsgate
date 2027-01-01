@@ -89,6 +89,7 @@ Only fill in the integrations you want to switch from `mock` to `live`:
 | **Discord** | `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY`, `DISCORD_DEFAULT_CHANNEL_ID` | Ed25519 + 5m replay verification on `POST /webhooks/discord` |
 | **Notion** | `NOTION_API_KEY`, `NOTION_DATABASE_ID` | Connect your Notion Integration to the target Notion database |
 | **Jira** | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` | Creates Task tickets per action item with Notion backlink |
+| **Alert Webhook** | `OPSGATE_ALERT_WEBHOOK_SECRET` | Receives Alertmanager v4 & generic/infra-cost JSON at `POST /webhooks/alerts` (Fail-Closed: 503 if unset, Bearer / HMAC-SHA256 + dedupe) |
 
 ---
 

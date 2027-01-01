@@ -1,66 +1,105 @@
 :root {
   color-scheme: light;
-  --bg-canvas: radial-gradient(circle at 12% 10%, rgba(46, 102, 80, 0.08), transparent 40%),
-    radial-gradient(circle at 88% 14%, rgba(71, 85, 105, 0.09), transparent 42%),
-    linear-gradient(160deg, #eef2f4 0%, #f5f7f8 52%, #edf2ef 100%);
-  --glass-bg: rgba(255, 255, 255, 0.72);
-  --glass-bg-strong: rgba(255, 255, 255, 0.86);
-  --glass-bg-subtle: rgba(255, 255, 255, 0.52);
-  --glass-border: rgba(255, 255, 255, 0.82);
-  --glass-shadow: 0 8px 30px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  --ink: #15191d;
-  --muted: #5c6670;
-  --line: rgba(15, 23, 42, 0.1);
-  --accent: #245c47;
-  --accent-hover: #1d4c3a;
-  --accent-ink: #1e523f;
-  --accent-soft: rgba(36, 92, 71, 0.11);
-  --warn: #9a4a06;
-  --warn-bg: rgba(217, 119, 6, 0.12);
-  --warn-border: rgba(217, 119, 6, 0.34);
-  --danger: #b42318;
-  --danger-bg: rgba(220, 38, 38, 0.1);
-  --danger-border: rgba(220, 38, 38, 0.32);
-  --code-bg: rgba(15, 23, 42, 0.045);
-  --role-owner-bg: rgba(91, 33, 182, 0.1);
-  --role-owner-ink: #5b21b6;
-  --role-dev-bg: rgba(29, 78, 216, 0.1);
-  --role-dev-ink: #1d4ed8;
-  --role-viewer-bg: rgba(71, 85, 105, 0.1);
-  --role-viewer-ink: #475569;
+  --bg-base: #e2e9f0;
+  --bg-canvas: radial-gradient(620px circle at 10% 8%, rgba(56, 189, 248, 0.27), transparent 58%),
+    radial-gradient(580px circle at 88% 12%, rgba(52, 211, 153, 0.24), transparent 56%),
+    radial-gradient(640px circle at 74% 72%, rgba(148, 163, 184, 0.26), transparent 60%),
+    radial-gradient(560px circle at 18% 82%, rgba(94, 234, 212, 0.2), transparent 58%),
+    linear-gradient(145deg, #dfe9f2 0%, #eaf0f5 50%, #e1ede8 100%);
+  --glass-bg: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.6) 0%,
+    rgba(255, 255, 255, 0.36) 100%
+  );
+  --glass-bg-header: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.44) 100%
+  );
+  --glass-bg-strong: rgba(255, 255, 255, 0.68);
+  --glass-bg-subtle: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.46) 0%,
+    rgba(255, 255, 255, 0.26) 100%
+  );
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-border-inner: rgba(15, 23, 42, 0.12);
+  --glass-inset: rgba(255, 255, 255, 0.78);
+  --glass-shadow: 0 12px 36px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+  --glass-blur: blur(26px) saturate(185%);
+  --ink: #0f172a;
+  --muted: #3e4c5b;
+  --line: rgba(15, 23, 42, 0.12);
+  --accent: #1c5c45;
+  --accent-hover: #154936;
+  --accent-ink: #134a36;
+  --accent-soft: rgba(22, 101, 74, 0.15);
+  --warn: #8c4104;
+  --warn-bg: rgba(217, 119, 6, 0.16);
+  --warn-border: rgba(217, 119, 6, 0.38);
+  --danger: #a61d14;
+  --danger-bg: rgba(220, 38, 38, 0.14);
+  --danger-border: rgba(220, 38, 38, 0.34);
+  --code-bg: rgba(255, 255, 255, 0.48);
+  --role-owner-bg: rgba(91, 33, 182, 0.14);
+  --role-owner-ink: #4c1d95;
+  --role-dev-bg: rgba(29, 78, 216, 0.14);
+  --role-dev-ink: #1e40af;
+  --role-viewer-bg: rgba(51, 65, 85, 0.14);
+  --role-viewer-ink: #334155;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: radial-gradient(circle at 14% 8%, rgba(47, 122, 94, 0.16), transparent 42%),
-    radial-gradient(circle at 86% 16%, rgba(100, 116, 139, 0.14), transparent 44%),
-    linear-gradient(160deg, #0b0f13 0%, #10151b 52%, #0d1311 100%);
-  --glass-bg: rgba(22, 28, 36, 0.68);
-  --glass-bg-strong: rgba(28, 35, 45, 0.84);
-  --glass-bg-subtle: rgba(18, 23, 30, 0.56);
-  --glass-border: rgba(255, 255, 255, 0.1);
-  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --ink: #e8edf2;
-  --muted: #93a0ad;
-  --line: rgba(255, 255, 255, 0.1);
-  --accent: #1f6e52;
-  --accent-hover: #257f5f;
+  --bg-base: #070b10;
+  --bg-canvas: radial-gradient(640px circle at 12% 10%, rgba(16, 185, 129, 0.28), transparent 56%),
+    radial-gradient(600px circle at 88% 14%, rgba(56, 189, 248, 0.24), transparent 56%),
+    radial-gradient(620px circle at 76% 78%, rgba(99, 102, 241, 0.2), transparent 58%),
+    radial-gradient(540px circle at 16% 84%, rgba(20, 184, 166, 0.2), transparent 56%),
+    linear-gradient(145deg, #060a0f 0%, #0b1118 48%, #08110f 100%);
+  --glass-bg: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.035) 100%
+  );
+  --glass-bg-header: linear-gradient(
+    135deg,
+    rgba(18, 26, 36, 0.68) 0%,
+    rgba(14, 20, 28, 0.52) 100%
+  );
+  --glass-bg-strong: rgba(15, 22, 31, 0.64);
+  --glass-bg-subtle: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(255, 255, 255, 0.022) 100%
+  );
+  --glass-border: rgba(255, 255, 255, 0.17);
+  --glass-border-inner: rgba(255, 255, 255, 0.14);
+  --glass-inset: rgba(255, 255, 255, 0.16);
+  --glass-shadow: 0 16px 42px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --glass-blur: blur(26px) saturate(170%);
+  --ink: #f1f5f9;
+  --muted: #a6b4c3;
+  --line: rgba(255, 255, 255, 0.14);
+  --accent: #1d6f53;
+  --accent-hover: #248564;
   --accent-ink: #6ee7b7;
-  --accent-soft: rgba(52, 211, 153, 0.16);
-  --warn: #f6c453;
-  --warn-bg: rgba(217, 119, 6, 0.16);
-  --warn-border: rgba(245, 158, 11, 0.4);
-  --danger: #f89393;
-  --danger-bg: rgba(220, 38, 38, 0.16);
-  --danger-border: rgba(239, 68, 68, 0.42);
-  --code-bg: rgba(0, 0, 0, 0.28);
-  --role-owner-bg: rgba(167, 139, 250, 0.18);
-  --role-owner-ink: #d8c8ff;
-  --role-dev-bg: rgba(96, 165, 250, 0.18);
-  --role-dev-ink: #bfdbfe;
-  --role-viewer-bg: rgba(148, 163, 184, 0.16);
-  --role-viewer-ink: #cbd5e1;
+  --accent-soft: rgba(52, 211, 153, 0.2);
+  --warn: #fbcf68;
+  --warn-bg: rgba(217, 119, 6, 0.22);
+  --warn-border: rgba(245, 158, 11, 0.45);
+  --danger: #fca5a5;
+  --danger-bg: rgba(220, 38, 38, 0.22);
+  --danger-border: rgba(248, 113, 113, 0.46);
+  --code-bg: rgba(6, 10, 16, 0.44);
+  --role-owner-bg: rgba(167, 139, 250, 0.22);
+  --role-owner-ink: #e0d4ff;
+  --role-dev-bg: rgba(96, 165, 250, 0.22);
+  --role-dev-ink: #c7e0ff;
+  --role-viewer-bg: rgba(148, 163, 184, 0.2);
+  --role-viewer-ink: #d5dee8;
 }
 
 * {
@@ -71,7 +110,8 @@ body {
   margin: 0;
   min-height: 100vh;
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif;
-  background: var(--bg-canvas);
+  background-color: var(--bg-base);
+  background-image: var(--bg-canvas);
   background-attachment: fixed;
   color: var(--ink);
   line-height: 1.5;
@@ -81,20 +121,23 @@ body {
 .page {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 24px 20px 64px;
+  padding: 20px 20px 64px;
 }
 
 .header {
+  position: sticky;
+  top: 12px;
+  z-index: 30;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 18px;
-  padding: 16px 20px;
-  border-radius: 16px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border-radius: 20px;
+  background: var(--glass-bg-header);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   flex-wrap: wrap;
@@ -121,25 +164,30 @@ body {
 }
 
 .card {
+  min-width: 0;
   background: var(--glass-bg);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  border-radius: 16px;
+  border-radius: 20px;
   padding: 18px;
 }
 
 .grid-main {
   display: grid;
-  grid-template-columns: 390px 1fr;
+  grid-template-columns: 390px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
 
+.grid-main > * {
+  min-width: 0;
+}
+
 @media (max-width: 960px) {
   .grid-main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -147,9 +195,10 @@ body {
   display: inline-block;
   font-size: 11px;
   font-weight: 600;
-  padding: 2px 9px;
+  padding: 3px 9px;
   border-radius: 999px;
   letter-spacing: 0.01em;
+  white-space: nowrap;
   background: var(--code-bg);
   color: var(--muted);
   border: 1px solid var(--line);
@@ -186,24 +235,27 @@ body {
 }
 
 .btn {
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-border-inner);
   background: var(--glass-bg-strong);
+  box-shadow: inset 0 1px 0 var(--glass-inset), 0 1px 2px rgba(15, 23, 42, 0.05);
   color: var(--ink);
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .btn:hover:not(:disabled) {
   border-color: var(--muted);
+  transform: translateY(-0.5px);
 }
 
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 14px rgba(28, 92, 69, 0.28);
   color: #fff;
 }
 
@@ -226,8 +278,8 @@ body {
 .input,
 .textarea {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--glass-border-inner);
+  border-radius: 12px;
   padding: 9px 11px;
   font: inherit;
   font-size: 13px;
@@ -261,11 +313,12 @@ body {
 }
 
 .run-item {
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
   padding: 14px 16px;
   margin-bottom: 12px;
   background: var(--glass-bg-subtle);
+  box-shadow: inset 0 1px 0 var(--glass-inset), 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .code-box {
@@ -352,11 +405,11 @@ td {
   display: inline-flex;
   gap: 6px;
   margin-bottom: 16px;
-  padding: 5px;
-  border-radius: 14px;
+  padding: 6px;
+  border-radius: 16px;
   background: var(--glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   flex-wrap: wrap;
@@ -422,6 +475,10 @@ td {
 }
 
 @media (max-width: 640px) {
+  .header {
+    position: static;
+  }
+
   .form-field-row {
     grid-template-columns: 1fr;
     gap: 4px;
@@ -450,4 +507,23 @@ td {
   background: var(--role-viewer-bg);
   color: var(--role-viewer-ink);
   border-color: transparent;
+}
+
+.ops-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.ops-link-chip:hover {
+  border-color: var(--accent-ink);
 }

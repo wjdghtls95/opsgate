@@ -8,7 +8,7 @@ import { ConfigService } from "../config/config.service.js";
 import type { OpsGateConfig } from "../config/config.types.js";
 import { DEFAULT_PRICING_RULES } from "./pricing-rules.seed.js";
 
-export const LATEST_SCHEMA_VERSION = 2;
+export const LATEST_SCHEMA_VERSION = 3;
 
 interface TableColumnInfoRow {
   name: string;
@@ -260,6 +260,10 @@ export class SqliteClientService implements OnApplicationShutdown {
     if (currentVersion < 2) {
       this.applyMigrationV2();
     }
+
+    if (currentVersion < 3) {
+      this.applyMigrationV3();
+    }
   }
 
   private applyMigrationV1(config: OpsGateConfig): void {
@@ -411,6 +415,16 @@ export class SqliteClientService implements OnApplicationShutdown {
       this.db.exec("DROP INDEX IF EXISTS idx_guardrails_project_hash_live;");
 
       this.db.exec("PRAGMA user_version = 2;");
+    });
+  }
+
+  private applyMigrationV3(): void {
+    this.transaction(() => {
+      if (!this.hasColumn("projects", "ops_links_json")) {
+        this.db.exec("ALTER TABLE projects ADD COLUMN ops_links_json TEXT;");
+      }
+
+      this.db.exec("PRAGMA user_version = 3;");
     });
   }
 

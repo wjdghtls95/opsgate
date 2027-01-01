@@ -11,6 +11,7 @@ export interface ProjectRow {
   notion_database_id: string | null;
   jira_project_key: string | null;
   repo_url: string | null;
+  ops_links_json: string | null;
   created_at: string;
 }
 

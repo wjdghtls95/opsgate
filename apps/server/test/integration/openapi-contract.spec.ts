@@ -25,9 +25,11 @@ const ROUTES_REQUIRING_JSON_BODY = [
   "POST /api/users",
   "PATCH /api/users/{id}/role",
   "POST /api/projects",
+  "PATCH /api/projects/{id}/ops-links",
   "POST /api/runs/ingest",
   "POST /api/runs/{id}/approve",
   "POST /webhooks/discord",
+  "POST /webhooks/alerts",
 ];
 
 const PUBLIC_ROUTES = new Set([
@@ -37,6 +39,7 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/auth/login",
   "POST /api/auth/logout",
   "POST /webhooks/discord",
+  "POST /webhooks/alerts",
 ]);
 
 describe("Integration: OpenAPI Contract Coverage", () => {

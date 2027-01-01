@@ -136,9 +136,13 @@ export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutd
     }
   }
 
-  async ingestThread(input: IncomingThreadInput, requestedBy?: string | null): Promise<RunRecord> {
+  async ingestThread(
+    input: IncomingThreadInput,
+    requestedBy?: string | null,
+    options?: { skipDedupeCheck?: boolean },
+  ): Promise<RunRecord> {
     const normalizedIdempotencyKey = input.idempotencyKey?.trim();
-    if (normalizedIdempotencyKey) {
+    if (normalizedIdempotencyKey && !options?.skipDedupeCheck) {
       const existing = this.runs.findRecentByDedupeKey(input.projectId, normalizedIdempotencyKey);
       if (existing) {
         return existing;

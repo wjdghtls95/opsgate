@@ -96,6 +96,7 @@ function collectMissingKeys(entries: Array<[string, string | undefined]>): strin
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig {
   const nodeEnv = cleanEnvValue(env.NODE_ENV) ?? "development";
   const parsedTimeout = Number(env.CLAUDE_CLI_TIMEOUT_MS ?? 30_000);
+  const parsedAlertRpm = Number(env.OPSGATE_ALERT_WEBHOOK_RPM ?? 20);
 
   return {
     nodeEnv,
@@ -125,6 +126,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig 
     discordApplicationId: cleanEnvValue(env.DISCORD_APPLICATION_ID),
     discordDefaultChannelId: cleanEnvValue(env.DISCORD_DEFAULT_CHANNEL_ID),
     discordApproverIds: parseCsvEnvValues(env.DISCORD_APPROVER_IDS),
+    alertWebhookSecret: cleanEnvValue(env.OPSGATE_ALERT_WEBHOOK_SECRET),
+    alertWebhookRpm: Number.isFinite(parsedAlertRpm) && parsedAlertRpm > 0 ? Math.floor(parsedAlertRpm) : 20,
     notionApiKey: cleanEnvValue(env.NOTION_API_KEY),
     notionDatabaseId: cleanEnvValue(env.NOTION_DATABASE_ID),
     jiraBaseUrl: cleanEnvValue(env.JIRA_BASE_URL),

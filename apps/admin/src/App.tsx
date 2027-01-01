@@ -15,6 +15,7 @@ import type {
   ProjectRecord,
   RecordPublishCheckpointInput,
   RunRecord,
+  UpdateProjectOpsLinksInput,
   UserPublic,
   UserRole,
 } from "@opsgate/shared";
@@ -209,6 +210,23 @@ export function App() {
     });
 
     return Boolean(created);
+  }
+
+  async function handleUpdateProjectOpsLinks(
+    projectId: string,
+    input: UpdateProjectOpsLinksInput,
+  ): Promise<boolean> {
+    if (!user) {
+      return false;
+    }
+
+    const updated = await runAction(async () => {
+      await opsgateApi.updateProjectOpsLinks(projectId, input);
+      await refreshData(user, selectedProjectId);
+      return true;
+    });
+
+    return Boolean(updated);
   }
 
   async function handleIngest(title: string, threadText: string) {
@@ -541,9 +559,11 @@ export function App() {
         projects={projects}
         selectedProjectId={selectedProjectId}
         isOwner={isOwner}
+        canEditOpsLinks={canManageGuardrails}
         busy={busy}
         onSelectProject={(projectId) => void handleProjectChange(projectId)}
         onCreateProject={handleCreateProject}
+        onUpdateOpsLinks={handleUpdateProjectOpsLinks}
       />
 
       <ConnectorCards

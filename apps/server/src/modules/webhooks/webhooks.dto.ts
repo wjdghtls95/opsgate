@@ -29,3 +29,53 @@ export class DiscordWebhookDto {
   })
   member?: Record<string, unknown>;
 }
+
+export class AlertWebhookDto {
+  @ApiPropertyOptional({
+    type: String,
+    example: "infra-radar",
+    description: "범용 알람 출처 (Alertmanager v4 포맷의 경우 alerts 배열 전달)",
+  })
+  source?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "payments-api",
+    description: "대상 프로젝트 slug (미지정 시 쿼리 ?project 또는 기본 프로젝트)",
+  })
+  projectSlug?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "orphan-ec2-i-0abc1234",
+    description: "중복 방지용 알람 ID",
+  })
+  alertId?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "high",
+    description: "심각도 (critical | high | warning | medium | low | info)",
+  })
+  severity?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "미관리 EC2 인스턴스 과금 누수 감지",
+    description: "범용 알람 제목",
+  })
+  title?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "Terraform 상태에 없는 ap-northeast-2 EC2 1대(월 예상 $148)가 14일째 실행 중입니다.",
+    description: "범용 알람 상세 내용",
+  })
+  summary?: string;
+
+  @ApiPropertyOptional({
+    type: [Object],
+    description: "Prometheus Alertmanager v4 alerts 배열 (Alertmanager 연동 시)",
+  })
+  alerts?: Array<Record<string, unknown>>;
+}
