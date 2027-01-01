@@ -384,7 +384,7 @@ export function RunsTab({
                     disabled={busy}
                     onClick={() => void onDecision(run, "approved")}
                   >
-                    승인 (Notion·Jira 등록)
+                    Notion & Jira 등록
                   </button>
                   {run.status === "awaiting_approval" && (
                     <button className="btn" disabled={busy} onClick={() => void onDecision(run, "held")}>

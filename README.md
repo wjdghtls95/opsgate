@@ -33,6 +33,33 @@ Plug in your API keys to turn messenger threads (Discord, etc.) into **Triage �
 
 ## Quick Start
 
+### Option 1: Docker Compose (Recommended for Self-Hosting)
+
+```bash
+docker compose up -d --build
+docker compose logs opsgate   # copy the one-time 32-char Setup Code printed on first boot
+```
+
+- Open `http://localhost:3400` and create the initial `owner` account using the one-time Setup Code from `docker compose logs opsgate`.
+- Works immediately with zero `.env` in Mock mode; copy `.env.example` to `.env` to enable live LLM/Discord/Notion/Jira integrations.
+- **LLM inside Docker**: The `claude` CLI is not bundled in the container image, so `OPSGATE_LLM_PROVIDER=claude-cli` falls back to local rules inside Docker. Set an API key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`) or point Ollama at the host using `OLLAMA_BASE_URL=http://host.docker.internal:11434` (`extra_hosts` is pre-configured for Linux).
+- **Data persistence, migration & backup**: SQLite (WAL mode) and auto-synced `guardrails/*.md` live in the `opsgate_data` volume (`/app/data`). Existing local `apps/server/data/opsgate.sqlite` files are not copied automatically — migrate or back up cleanly without losing WAL pages:
+  ```bash
+  # Migrate an existing local SQLite DB into the Docker volume
+  # (Stop local `pnpm dev` first so SQLite WAL is flushed, then stop the container)
+  docker compose stop opsgate
+  docker run --rm -v opsgate_data:/data -v "$(pwd)/apps/server/data:/src:ro" alpine sh -c 'cp /src/opsgate.sqlite* /data/ && chown 1000:1000 /data/opsgate.sqlite*'
+  docker compose start opsgate
+
+  # Online WAL-safe backup from the running container using SQLite VACUUM INTO
+  docker compose exec opsgate node --no-warnings -e "const { DatabaseSync } = require('node:sqlite'); new DatabaseSync('/app/data/opsgate.sqlite').exec(\"VACUUM INTO '/app/data/backup.sqlite'\")"
+  docker compose cp opsgate:/app/data/backup.sqlite ./opsgate-backup.sqlite
+  docker compose exec opsgate rm -f /app/data/backup.sqlite
+  ```
+- Bound to `127.0.0.1:3400` by default (`OPSGATE_BIND_IP`). Put Caddy, Nginx, or Cloudflare Tunnel in front for HTTPS. (On a private HTTP-only LAN/Safari setup without HTTPS, explicitly set `OPSGATE_COOKIE_SECURE=false` in `.env`.)
+
+### Option 2: Local Node.js Development
+
 ```bash
 pnpm install
 cp .env.example .env   # optional — works without .env in local Mock mode

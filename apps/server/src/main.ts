@@ -27,9 +27,17 @@ async function bootstrap(): Promise<void> {
   });
 
   configureOpsGateApp(app, { serveAdmin: true, enableSwagger: true });
+  app.enableShutdownHooks();
 
   const config = app.get(ConfigService).value;
   const worker = app.get(OutboxWorker);
+
+  if (config.nodeEnv === "production" && !config.cookieSecure) {
+    logger.warn(
+      "[Security] OPSGATE_COOKIE_SECURE=false is set in production. " +
+        "Use this only on trusted private HTTP networks; place OpsGate behind HTTPS and re-enable Secure cookies before exposing externally.",
+    );
+  }
 
   worker.start(2500);
   await app.listen(config.port, config.host);

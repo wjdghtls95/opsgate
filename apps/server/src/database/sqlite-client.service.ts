@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import type { AnalysisReport, PublishTargets } from "@opsgate/shared";
 import { computePublishHash } from "../common/utils/publish-hash.util.js";
 import { ConfigService } from "../config/config.service.js";
@@ -129,7 +129,7 @@ const SCHEMA_SQL = `
 `;
 
 @Injectable()
-export class SqliteClientService implements OnModuleDestroy {
+export class SqliteClientService implements OnApplicationShutdown {
   private readonly logger = new Logger(SqliteClientService.name);
   private inTransaction = false;
   readonly db: DatabaseSync;
@@ -149,7 +149,11 @@ export class SqliteClientService implements OnModuleDestroy {
     this.seedDefaults();
   }
 
-  onModuleDestroy(): void {
+  /**
+   * Close SQLite only during NestJS's final `onApplicationShutdown` phase so all
+   * `onModuleDestroy` / `beforeApplicationShutdown` drain hooks finish checkpointing first.
+   */
+  onApplicationShutdown(): void {
     this.close();
   }
 

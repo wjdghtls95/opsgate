@@ -178,6 +178,20 @@ export class OutboxRepository {
     return this.mapRow(updated);
   }
 
+  /**
+   * Releases an in-flight lease cleanly during graceful shutdown so the next startup resumes immediately
+   * without counting as a failure or waiting for lease expiry.
+   */
+  releaseForImmediateRetry(id: string): void {
+    const now = new Date().toISOString();
+
+    this.sqlite.db
+      .prepare(
+        "UPDATE outbox SET status = 'pending', next_attempt_at = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'failed')",
+      )
+      .run(now, now, id);
+  }
+
   requeueDlqJob(id: string): OutboxJob {
     const existing = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as OutboxRow | undefined;
 

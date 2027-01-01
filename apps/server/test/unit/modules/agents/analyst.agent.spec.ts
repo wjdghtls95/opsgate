@@ -72,4 +72,12 @@ describe("AnalystAgent & Config defaults", () => {
     expect(config.anthropicModel).toBe("claude-sonnet-5-6");
     expect(config.anthropicModel).not.toBe("claude-sonnet-4-20250514");
   });
+
+  it("enforces Secure cookies by default in production and honors explicit OPSGATE_COOKIE_SECURE overrides", () => {
+    expect(loadConfig({ NODE_ENV: "production" }).cookieSecure).toBe(true);
+    expect(loadConfig({ NODE_ENV: "development" }).cookieSecure).toBe(false);
+    expect(loadConfig({ NODE_ENV: "test" }).cookieSecure).toBe(false);
+    expect(loadConfig({ NODE_ENV: "production", OPSGATE_COOKIE_SECURE: "false" }).cookieSecure).toBe(false);
+    expect(loadConfig({ NODE_ENV: "development", OPSGATE_COOKIE_SECURE: "true" }).cookieSecure).toBe(true);
+  });
 });

@@ -1,4 +1,10 @@
-import { Inject, Injectable } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  Optional,
+  type BeforeApplicationShutdown,
+  type OnModuleInit,
+} from "@nestjs/common";
 import type {
   AnalysisReport,
   ApprovalDecisionInput,
@@ -16,17 +22,23 @@ import { isUncertainPublishError } from "../../common/utils/publish-error.util.j
 import { computePublishHash } from "../../common/utils/publish-hash.util.js";
 import { assertSafeExternalUrl } from "../../common/utils/url-safety.util.js";
 import { ConfigService } from "../../config/config.service.js";
+import { ErrorLogsRepository } from "../../database/repositories/error-logs.repository.js";
 import { GuardrailsRepository } from "../../database/repositories/guardrails.repository.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { ProjectsRepository } from "../../database/repositories/projects.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import { SqliteClientService } from "../../database/sqlite-client.service.js";
 import { AnalystAgent } from "./analyst.agent.js";
-import { PublisherService, resolveProjectMessengerTarget } from "./publisher.service.js";
+import {
+  isDeferredShutdownError,
+  PublisherService,
+  resolveProjectMessengerTarget,
+} from "./publisher.service.js";
 import { TriageAgent } from "./triage.agent.js";
 import { VisualizerAgent } from "./visualizer.agent.js";
 
 const PUBLISH_LEASE_MS = 60_000;
+const ORCHESTRATOR_SHUTDOWN_DRAIN_MS = 25_000;
 
 export interface ApprovalActorContext {
   label: string;
@@ -39,7 +51,9 @@ export interface CommittedApprovalResult {
 }
 
 @Injectable()
-export class OpsGateOrchestrator {
+export class OpsGateOrchestrator implements OnModuleInit, BeforeApplicationShutdown {
+  private readonly activeExecutions = new Set<Promise<void>>();
+
   constructor(
     @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(SqliteClientService) private readonly sqlite: SqliteClientService,
@@ -51,7 +65,76 @@ export class OpsGateOrchestrator {
     @Inject(AnalystAgent) private readonly analyst: AnalystAgent,
     @Inject(VisualizerAgent) private readonly visualizer: VisualizerAgent,
     @Inject(PublisherService) private readonly publisher: PublisherService,
+    @Optional() @Inject(ErrorLogsRepository) private readonly errorLogs?: ErrorLogsRepository,
   ) {}
+
+  /**
+   * Startup crash recovery (Option A):
+   * Any run still in `approved` with a persisted `published.inFlightStep` marker was interrupted
+   * mid-request by a hard kill (SIGKILL / OOM / power loss). Immediately halt auto-retry in
+   * `publish_uncertain` + DLQ so the operator can verify Notion/Jira before resuming.
+   */
+  onModuleInit(): void {
+    const interruptedRuns = this.runs.listApprovedWithInFlightStep();
+
+    for (const run of interruptedRuns) {
+      const step = run.published?.inFlightStep;
+      const stepDesc = step
+        ? `${step.target}${typeof step.itemIndex === "number" ? ` #${step.itemIndex + 1}` : ""} (startedAt=${step.startedAt})`
+        : "unknown";
+      const reason = `Previous process terminated abruptly mid-publish during ${stepDesc}`;
+
+      this.runs.update(run.id, { status: "publish_uncertain" });
+
+      const publishJobKey = `publish:${run.projectId}:${run.id}:${run.payloadHash}`;
+      const existingJob = this.outbox.findByIdempotencyKey(publishJobKey);
+      if (existingJob && existingJob.status !== "sent" && existingJob.status !== "dlq") {
+        this.outbox.markDeadLetter(existingJob.id, reason);
+      }
+
+      try {
+        this.errorLogs?.record({
+          projectId: run.projectId,
+          runId: run.id,
+          errorCode: "PUBLISH_OUTCOME_UNCERTAIN",
+          httpStatus: 504,
+          layer: "service:orchestrator",
+          exceptionName: "InterruptedPublishRecovery",
+          internalMessage: reason,
+        });
+      } catch {
+        // Never block startup if error logging fails
+      }
+    }
+  }
+
+  beginShutdownDrain(): void {
+    this.publisher.beginShutdownDrain();
+  }
+
+  async beforeApplicationShutdown(): Promise<void> {
+    this.publisher.beginShutdownDrain();
+
+    if (this.activeExecutions.size === 0) {
+      return;
+    }
+
+    const pending = Promise.allSettled([...this.activeExecutions]);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, ORCHESTRATOR_SHUTDOWN_DRAIN_MS);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  }
 
   async ingestThread(input: IncomingThreadInput, requestedBy?: string | null): Promise<RunRecord> {
     const normalizedIdempotencyKey = input.idempotencyKey?.trim();
@@ -190,18 +273,33 @@ export class OpsGateOrchestrator {
   }
 
   async executeQueuedPublish(run: RunRecord, report: AnalysisReport, publishJobId: string): Promise<void> {
-    try {
-      await this.publisher.publish(run, report, publishJobId, run.payloadHash);
-      this.outbox.markSent(publishJobId);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (isUncertainPublishError(err)) {
-        this.runs.update(run.id, { status: "publish_uncertain" });
-        this.outbox.markDeadLetter(publishJobId, message);
-      } else {
-        this.outbox.markFailure(publishJobId, message, this.config.value.nodeEnv === "test" ? 0 : undefined);
+    const task = (async () => {
+      try {
+        await this.publisher.publish(run, report, publishJobId, run.payloadHash);
+        this.outbox.markSent(publishJobId);
+      } catch (err) {
+        if (isDeferredShutdownError(err)) {
+          // Graceful shutdown stopped cleanly after saving current progress; release lease for immediate resume on restart.
+          this.outbox.releaseForImmediateRetry(publishJobId);
+          throw err;
+        }
+
+        const message = err instanceof Error ? err.message : String(err);
+        if (isUncertainPublishError(err)) {
+          this.runs.update(run.id, { status: "publish_uncertain" });
+          this.outbox.markDeadLetter(publishJobId, message);
+        } else {
+          this.outbox.markFailure(publishJobId, message, this.config.value.nodeEnv === "test" ? 0 : undefined);
+        }
+        throw err;
       }
-      throw err;
+    })();
+
+    this.activeExecutions.add(task);
+    try {
+      await task;
+    } finally {
+      this.activeExecutions.delete(task);
     }
   }
 
@@ -214,7 +312,14 @@ export class OpsGateOrchestrator {
     const { run, publishJobId } = this.commitApprovalDecision(runId, actorContext, input);
 
     if (publishJobId && run.analysis) {
-      await this.executeQueuedPublish(run, run.analysis, publishJobId);
+      try {
+        await this.executeQueuedPublish(run, run.analysis, publishJobId);
+      } catch (err) {
+        // Approval & any completed checkpoints are safely persisted and outbox is ready for immediate resume on restart.
+        if (!isDeferredShutdownError(err)) {
+          throw err;
+        }
+      }
     }
 
     return this.runs.findById(runId)!;
@@ -358,6 +463,7 @@ export class OpsGateOrchestrator {
         jiraKeys,
         jiraUrls,
       };
+      delete nextPublished.inFlightStep;
 
       const saved = this.runs.update(runId, { published: nextPublished });
 

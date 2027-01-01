@@ -33,6 +33,33 @@
 
 ## 빠른 시작
 
+### 방법 1: Docker Compose 원클릭 실행 (셀프호스팅 권장)
+
+```bash
+docker compose up -d --build
+docker compose logs opsgate   # 최초 기동 시 1회 출력되는 32자리 Setup 코드 확인
+```
+
+- `http://localhost:3400`에 접속해 콘솔에 출력된 1회용 Setup 코드로 첫 `owner` 계정을 생성하면 바로 사용할 수 있습니다.
+- `.env` 없이도 Mock 모드로 즉시 동작하며, `.env.example`을 `.env`로 복사해 키를 넣으면 LLM·Discord·Notion·Jira 실연동이 활성화됩니다.
+- **Docker 내 AI 설정 주의**: 컨테이너 이미지에는 `claude` CLI가 포함되지 않아 `OPSGATE_LLM_PROVIDER=claude-cli`는 규칙 모드로 동작합니다. Docker에서는 API 키(`ANTHROPIC_API_KEY`·`OPENAI_API_KEY`·`GEMINI_API_KEY`)를 넣거나, 호스트 Ollama 연결 시 `OLLAMA_BASE_URL=http://host.docker.internal:11434`를 사용하세요(`docker-compose.yml`에 Linux용 `extra_hosts`가 포함돼 있습니다).
+- **데이터 영속성 · 기존 DB 이전 · 백업**: SQLite(WAL 모드)와 재발 방지 규칙 스냅샷(`guardrails/*.md`)은 `opsgate_data` 볼륨(`/app/data`)에 보관됩니다. 기존 로컬 `apps/server/data/opsgate.sqlite`는 자동 이전되지 않으므로 WAL 유실 없이 아래 명령으로 옮기거나 백업하세요:
+  ```bash
+  # 기존 로컬 SQLite DB를 Docker 볼륨으로 이전
+  # (먼저 로컬 `pnpm dev` 서버를 종료한 뒤 컨테이너를 중지하고 복사)
+  docker compose stop opsgate
+  docker run --rm -v opsgate_data:/data -v "$(pwd)/apps/server/data:/src:ro" alpine sh -c 'cp /src/opsgate.sqlite* /data/ && chown 1000:1000 /data/opsgate.sqlite*'
+  docker compose start opsgate
+
+  # 실행 중인 컨테이너에서 SQLite VACUUM INTO로 WAL 포함 무결성 백업 추출
+  docker compose exec opsgate node --no-warnings -e "const { DatabaseSync } = require('node:sqlite'); new DatabaseSync('/app/data/opsgate.sqlite').exec(\"VACUUM INTO '/app/data/backup.sqlite'\")"
+  docker compose cp opsgate:/app/data/backup.sqlite ./opsgate-backup.sqlite
+  docker compose exec opsgate rm -f /app/data/backup.sqlite
+  ```
+- 기본적으로 `127.0.0.1:3400`(`OPSGATE_BIND_IP`)에만 바인딩됩니다. 외부 공개 시 앞단에 Caddy·Nginx·Cloudflare Tunnel(HTTPS)을 두세요. *(HTTPS 없는 사내 폐쇄망 HTTP나 Safari 로컬 HTTP 접속 시에만 `.env`에 `OPSGATE_COOKIE_SECURE=false`를 명시하세요.)*
+
+### 방법 2: 로컬 Node.js 개발 실행
+
 ```bash
 pnpm install
 cp .env.example .env   # 선택 — .env 없이도 로컬 Mock 모드로 바로 동작

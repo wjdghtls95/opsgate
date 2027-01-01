@@ -26,7 +26,7 @@ function buildApprovalActionRow(buttons: ApprovalButtonPayload): DiscordActionRo
       {
         type: DISCORD_COMPONENT_TYPE.BUTTON,
         style: DISCORD_BUTTON_STYLE.SUCCESS,
-        label: "승인 (Notion·Jira 등록)",
+        label: "Notion & Jira 등록",
         custom_id: `opsgate:approved:${runId}:${payloadHash}`,
       },
       {

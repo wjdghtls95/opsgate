@@ -1,4 +1,10 @@
-import { Inject, Injectable, Optional, type OnModuleDestroy } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  Optional,
+  type BeforeApplicationShutdown,
+  type OnModuleDestroy,
+} from "@nestjs/common";
 import type { OutboxBatchSummary } from "@opsgate/shared";
 import { MESSENGER_ADAPTER_TOKEN, OUTBOX_BACKOFF_TOKEN } from "../../common/constants/di-tokens.js";
 import { isUncertainPublishError } from "../../common/utils/publish-error.util.js";
@@ -6,7 +12,7 @@ import { ErrorLogsRepository } from "../../database/repositories/error-logs.repo
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import type { MessengerAdapter, MessengerMessage } from "../../integrations/integrations.types.js";
-import { PublisherService } from "../agents/publisher.service.js";
+import { isDeferredShutdownError, PublisherService } from "../agents/publisher.service.js";
 
 interface PublishOutboxPayload {
   runId: string;
@@ -14,9 +20,11 @@ interface PublishOutboxPayload {
 }
 
 @Injectable()
-export class OutboxWorker implements OnModuleDestroy {
+export class OutboxWorker implements OnModuleDestroy, BeforeApplicationShutdown {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private draining = false;
+  private activeTick: Promise<OutboxBatchSummary> | null = null;
 
   constructor(
     @Inject(OutboxRepository) private readonly outbox: OutboxRepository,
@@ -28,11 +36,21 @@ export class OutboxWorker implements OnModuleDestroy {
   ) {}
 
   onModuleDestroy(): void {
+    this.draining = true;
     this.stop();
   }
 
+  async beforeApplicationShutdown(): Promise<void> {
+    this.draining = true;
+    this.stop();
+    this.publisher?.beginShutdownDrain();
+    if (this.activeTick) {
+      await Promise.allSettled([this.activeTick]);
+    }
+  }
+
   start(intervalMs = 2500): void {
-    if (this.timer) {
+    if (this.timer || this.draining) {
       return;
     }
 
@@ -50,10 +68,22 @@ export class OutboxWorker implements OnModuleDestroy {
   }
 
   async processDueJobs(nowIso?: string): Promise<OutboxBatchSummary> {
-    if (this.running) {
+    if (this.running || this.draining) {
       return { processed: 0, sent: 0, failed: 0 };
     }
 
+    const tick = this.runBatch(nowIso);
+    this.activeTick = tick;
+    try {
+      return await tick;
+    } finally {
+      if (this.activeTick === tick) {
+        this.activeTick = null;
+      }
+    }
+  }
+
+  private async runBatch(nowIso?: string): Promise<OutboxBatchSummary> {
     this.running = true;
     let sent = 0;
     let failed = 0;
@@ -62,6 +92,10 @@ export class OutboxWorker implements OnModuleDestroy {
       const dueJobs = this.outbox.listDue(nowIso);
 
       for (const job of dueJobs) {
+        if (this.draining) {
+          break;
+        }
+
         if (job.target === "publish") {
           const previewPayload = JSON.parse(job.payloadJson) as PublishOutboxPayload;
           if (this.publisher?.isPublishing(previewPayload.runId)) {
@@ -99,6 +133,12 @@ export class OutboxWorker implements OnModuleDestroy {
           this.outbox.markSent(job.id);
           sent += 1;
         } catch (err) {
+          if (job.target === "publish" && isDeferredShutdownError(err)) {
+            // Graceful shutdown paused cleanly after saving current progress; release lease for immediate resume on restart.
+            this.outbox.releaseForImmediateRetry(job.id);
+            break;
+          }
+
           const message = err instanceof Error ? err.message : String(err);
           const uncertain = job.target === "publish" && isUncertainPublishError(err);
 

@@ -1,17 +1,50 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional, type BeforeApplicationShutdown } from "@nestjs/common";
 import { AppError } from "../../common/errors/app.error.js";
 import { ErrorLogsRepository } from "../../database/repositories/error-logs.repository.js";
+import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { UsersRepository } from "../../database/repositories/users.repository.js";
 import { OpsGateOrchestrator } from "../agents/orchestrator.service.js";
+import { isDeferredShutdownError } from "../agents/publisher.service.js";
 import type { InboundApprovalAction, InboundApprovalDispatchResult } from "./inbound-approval.types.js";
 
+const WEBHOOK_SHUTDOWN_DRAIN_MS = 25_000;
+
 @Injectable()
-export class InboundApprovalService {
+export class InboundApprovalService implements BeforeApplicationShutdown {
+  private draining = false;
+  private readonly pendingPublishTasks = new Set<Promise<void>>();
+
   constructor(
     @Inject(ErrorLogsRepository) private readonly errorLogs: ErrorLogsRepository,
     @Inject(UsersRepository) private readonly users: UsersRepository,
     @Inject(OpsGateOrchestrator) private readonly orchestrator: OpsGateOrchestrator,
+    @Optional() @Inject(OutboxRepository) private readonly outbox?: OutboxRepository,
   ) {}
+
+  async beforeApplicationShutdown(): Promise<void> {
+    this.draining = true;
+    this.orchestrator.beginShutdownDrain();
+
+    if (this.pendingPublishTasks.size === 0) {
+      return;
+    }
+
+    const pending = Promise.allSettled([...this.pendingPublishTasks]);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, WEBHOOK_SHUTDOWN_DRAIN_MS);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  }
 
   dispatch(action: InboundApprovalAction): InboundApprovalDispatchResult {
     // Fail-Closed: never allow unconfigured approver allowlists to grant approval power to everyone in a channel.
@@ -68,20 +101,43 @@ export class InboundApprovalService {
         const { run, publishJobId } = committed;
         const analysis = run.analysis!;
 
-        // External Notion/Jira API calls run asynchronously after ACK so Discord's 3s deadline is never missed.
-        queueMicrotask(() => {
-          void this.orchestrator.executeQueuedPublish(run, analysis, publishJobId).catch((err: unknown) => {
-            this.errorLogs.record({
-              projectId: run.projectId,
-              runId: run.id,
-              errorCode: `${action.provider.toUpperCase()}_PUBLISH_FAILED`,
-              httpStatus: 500,
-              layer: `webhook:${action.provider}`,
-              exceptionName: err instanceof Error ? err.name : "Error",
-              internalMessage: err instanceof Error ? err.message : String(err),
-              stackTrace: err instanceof Error ? err.stack ?? null : null,
-            });
+        // Register the async publish task synchronously so graceful shutdown awaits it before SQLite closes.
+        const task = new Promise<void>((resolve) => {
+          queueMicrotask(() => {
+            if (this.draining) {
+              try {
+                this.outbox?.releaseForImmediateRetry(publishJobId);
+              } catch {
+                // ignore if DB already closed
+              }
+              resolve();
+              return;
+            }
+
+            void this.orchestrator
+              .executeQueuedPublish(run, analysis, publishJobId)
+              .catch((err: unknown) => {
+                if (isDeferredShutdownError(err)) {
+                  return;
+                }
+                this.errorLogs.record({
+                  projectId: run.projectId,
+                  runId: run.id,
+                  errorCode: `${action.provider.toUpperCase()}_PUBLISH_FAILED`,
+                  httpStatus: 500,
+                  layer: `webhook:${action.provider}`,
+                  exceptionName: err instanceof Error ? err.name : "Error",
+                  internalMessage: err instanceof Error ? err.message : String(err),
+                  stackTrace: err instanceof Error ? err.stack ?? null : null,
+                });
+              })
+              .finally(() => resolve());
           });
+        });
+
+        this.pendingPublishTasks.add(task);
+        void task.finally(() => {
+          this.pendingPublishTasks.delete(task);
         });
       }
 

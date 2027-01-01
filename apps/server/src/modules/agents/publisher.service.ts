@@ -1,5 +1,5 @@
-import { Inject, Injectable } from "@nestjs/common";
-import type { AnalysisReport, ProjectRecord, PublishedLinks, RunRecord } from "@opsgate/shared";
+import { Inject, Injectable, type BeforeApplicationShutdown } from "@nestjs/common";
+import type { AnalysisReport, ProjectRecord, PublishedLinks, PublishInFlightStep, RunRecord } from "@opsgate/shared";
 import { DOCS_ADAPTER_TOKEN, TRACKER_ADAPTER_TOKEN } from "../../common/constants/di-tokens.js";
 import { AppError } from "../../common/errors/app.error.js";
 import { maskSensitiveData } from "../../common/utils/masking.util.js";
@@ -11,6 +11,29 @@ import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import type { DocsAdapter, TrackerAdapter } from "../../integrations/integrations.types.js";
 
 const PUBLISH_LEASE_RENEWAL_MS = 60_000;
+const DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS = 25_000;
+
+export function isDeferredShutdownError(err: unknown): boolean {
+  return err instanceof AppError && err.code === "PUBLISH_DEFERRED_SHUTDOWN";
+}
+
+function createDeferredShutdownError(runId: string, projectId: string, detail: string): AppError {
+  return new AppError({
+    code: "PUBLISH_DEFERRED_SHUTDOWN",
+    httpStatus: 503,
+    layer: "service:publisher",
+    internalMessage: `Publish deferred due to graceful shutdown for run ${runId}: ${detail}`,
+    publicMessage: "서버 종료 중이라 현재까지 저장된 항목까지만 완료했습니다. 재시작 시 남은 항목이 자동으로 이어서 발행됩니다",
+    projectId,
+    runId,
+  });
+}
+
+function stripInFlightStep(links: PublishedLinks): PublishedLinks {
+  const copy: PublishedLinks = { ...links };
+  delete copy.inFlightStep;
+  return copy;
+}
 
 export function resolveProjectMessengerTarget(
   run: Pick<RunRecord, "source" | "channelId" | "threadId">,
@@ -26,8 +49,10 @@ export function resolveProjectMessengerTarget(
 }
 
 @Injectable()
-export class PublisherService {
+export class PublisherService implements BeforeApplicationShutdown {
   private readonly inFlightRunIds = new Set<string>();
+  private readonly activePublishes = new Set<Promise<unknown>>();
+  private draining = false;
 
   constructor(
     @Inject(RunsRepository) private readonly runs: RunsRepository,
@@ -41,12 +66,66 @@ export class PublisherService {
     return this.inFlightRunIds.has(runId);
   }
 
+  isDraining(): boolean {
+    return this.draining;
+  }
+
+  beginShutdownDrain(): void {
+    this.draining = true;
+  }
+
+  async waitForInFlight(timeoutMs = DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS): Promise<void> {
+    if (this.activePublishes.size === 0) {
+      return;
+    }
+
+    const pending = Promise.allSettled([...this.activePublishes]);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  async beforeApplicationShutdown(): Promise<void> {
+    this.draining = true;
+    await this.waitForInFlight();
+  }
+
   async publish(
     run: RunRecord,
     report: AnalysisReport,
     leaseJobId?: string,
     expectedJobHash?: string,
   ): Promise<PublishedLinks> {
+    const task = this.executePublish(run, report, leaseJobId, expectedJobHash);
+    this.activePublishes.add(task);
+    try {
+      return await task;
+    } finally {
+      this.activePublishes.delete(task);
+    }
+  }
+
+  private async executePublish(
+    run: RunRecord,
+    report: AnalysisReport,
+    leaseJobId?: string,
+    expectedJobHash?: string,
+  ): Promise<PublishedLinks> {
+    if (this.draining) {
+      throw createDeferredShutdownError(run.id, run.projectId, "shutdown already in progress before publish started");
+    }
+
     if (this.inFlightRunIds.has(run.id)) {
       throw new AppError({
         code: "PUBLISH_ALREADY_IN_PROGRESS",
@@ -89,6 +168,23 @@ export class PublisherService {
         jiraUrls: [],
       };
 
+      // Crash/SIGKILL recovery guard (Option A): if a previous process terminated after persisting `inFlightStep`
+      // without recording the response, NEVER blindly re-create — halt as `publish_uncertain` for human verification.
+      if (existingLinks.inFlightStep) {
+        const step = existingLinks.inFlightStep;
+        const stepLabel =
+          step.target === "jira" && typeof step.itemIndex === "number"
+            ? `#${step.itemIndex + 1}/${report.actionItems.length}`
+            : undefined;
+        throw toUncertainPublishError(
+          step.target,
+          latestRun.id,
+          latestRun.projectId,
+          new Error(`Previous process terminated mid-request (startedAt=${step.startedAt})`),
+          stepLabel,
+        );
+      }
+
       // Use snapshotted publish targets strictly when present; only fall back to live project on legacy runs (publishTargets === null).
       let effectiveNotionDatabaseId: string | undefined;
       let effectiveJiraProjectKey: string | undefined;
@@ -123,9 +219,23 @@ export class PublisherService {
         effectiveJiraProjectKey = project?.jiraProjectKey?.trim() || undefined;
       }
 
+      let currentLinks: PublishedLinks = stripInFlightStep(existingLinks);
+
       // Checkpoint 1: Notion summary page (skip if already created on an earlier attempt)
-      let notionUrl = existingLinks.notionUrl;
+      let notionUrl = currentLinks.notionUrl;
       if (!notionUrl) {
+        if (this.draining) {
+          throw createDeferredShutdownError(latestRun.id, latestRun.projectId, "paused before Notion creation");
+        }
+
+        const notionStep: PublishInFlightStep = { target: "notion", startedAt: new Date().toISOString() };
+        this.runs.update(latestRun.id, {
+          published: {
+            ...currentLinks,
+            inFlightStep: notionStep,
+          },
+        });
+
         let notionPage;
         try {
           notionPage = await this.docs.createSummaryPage(latestRun, report, {
@@ -135,25 +245,52 @@ export class PublisherService {
           if (isUncertainPublishError(err)) {
             throw toUncertainPublishError("notion", latestRun.id, latestRun.projectId, err);
           }
+          // Definite not-created error -> clear inFlightStep so Outbox retry can safely try again.
+          this.runs.update(latestRun.id, { published: currentLinks });
           throw err;
         }
         notionUrl = notionPage.url;
+        currentLinks = {
+          ...currentLinks,
+          notionUrl,
+        };
         this.runs.update(latestRun.id, {
-          published: {
-            ...existingLinks,
-            notionUrl,
-          },
+          published: currentLinks,
         });
         renewLease();
       }
 
       // Checkpoint 2: Jira tickets — persist & renew lease after EVERY single ticket
-      const jiraKeys = [...(existingLinks.jiraKeys ?? [])];
-      const jiraUrls = [...(existingLinks.jiraUrls ?? [])];
+      const jiraKeys = [...(currentLinks.jiraKeys ?? [])];
+      const jiraUrls = [...(currentLinks.jiraUrls ?? [])];
       const jiraTarget = { projectKey: effectiveJiraProjectKey || undefined };
 
       for (let index = jiraKeys.length; index < report.actionItems.length; index += 1) {
+        // During graceful shutdown, stop BEFORE starting the next external ticket so already-saved progress is preserved cleanly.
+        if (this.draining) {
+          throw createDeferredShutdownError(
+            latestRun.id,
+            latestRun.projectId,
+            `paused before Jira item #${index + 1}/${report.actionItems.length}`,
+          );
+        }
+
         const item = report.actionItems[index];
+        const jiraStep: PublishInFlightStep = {
+          target: "jira",
+          itemIndex: index,
+          startedAt: new Date().toISOString(),
+        };
+        this.runs.update(latestRun.id, {
+          published: {
+            ...currentLinks,
+            notionUrl,
+            jiraKeys: [...jiraKeys],
+            jiraUrls: [...jiraUrls],
+            inFlightStep: jiraStep,
+          },
+        });
+
         let created;
         try {
           created = await this.tracker.createTicket(latestRun, item, notionUrl, jiraTarget);
@@ -167,18 +304,28 @@ export class PublisherService {
               `#${index + 1}/${report.actionItems.length}`,
             );
           }
+          // Definite not-created error -> clear inFlightStep so Outbox retry can safely try again.
+          this.runs.update(latestRun.id, {
+            published: {
+              ...currentLinks,
+              notionUrl,
+              jiraKeys: [...jiraKeys],
+              jiraUrls: [...jiraUrls],
+            },
+          });
           throw err;
         }
         jiraKeys.push(created.key);
         jiraUrls.push(created.url);
+        currentLinks = {
+          ...currentLinks,
+          notionUrl,
+          jiraKeys: [...jiraKeys],
+          jiraUrls: [...jiraUrls],
+        };
 
         this.runs.update(latestRun.id, {
-          published: {
-            ...existingLinks,
-            notionUrl,
-            jiraKeys: [...jiraKeys],
-            jiraUrls: [...jiraUrls],
-          },
+          published: currentLinks,
         });
         renewLease();
       }

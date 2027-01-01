@@ -74,6 +74,21 @@ function resolveDisableLoginRateLimit(nodeEnv: string, rawFlag: string | undefin
   return nodeEnv === "development";
 }
 
+function resolveCookieSecure(nodeEnv: string, rawFlag: string | undefined): boolean {
+  const normalized = cleanEnvValue(rawFlag)?.toLowerCase();
+
+  if (normalized === "true") {
+    return true;
+  }
+
+  if (normalized === "false") {
+    return false;
+  }
+
+  // Fail-Closed default: enforce Secure cookie flag in production (HTTPS / localhost).
+  return nodeEnv === "production";
+}
+
 function collectMissingKeys(entries: Array<[string, string | undefined]>): string[] {
   return entries.filter(([, value]) => !value).map(([key]) => key);
 }
@@ -87,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig 
     host: cleanEnvValue(env.OPSGATE_HOST) ?? (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1"),
     port: Number(env.PORT ?? 3400),
     dbPath: cleanEnvValue(env.OPSGATE_DB_PATH) ?? "./data/opsgate.sqlite",
+    cookieSecure: resolveCookieSecure(nodeEnv, env.OPSGATE_COOKIE_SECURE),
     allowSelfApproval: env.OPSGATE_ALLOW_SELF_APPROVAL === "true",
     disableLoginRateLimit: resolveDisableLoginRateLimit(nodeEnv, env.OPSGATE_DISABLE_LOGIN_RATE_LIMIT),
     bootstrapEmail: cleanEnvValue(env.OPSGATE_BOOTSTRAP_EMAIL),

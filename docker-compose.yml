@@ -1,0 +1,34 @@
+services:
+  opsgate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: opsgate:local
+    container_name: opsgate
+    restart: unless-stopped
+    # Bound to 127.0.0.1 by default to prevent accidental LAN/public exposure.
+    # Place Caddy, Nginx, or Cloudflare Tunnel in front for HTTPS, or set OPSGATE_BIND_IP=0.0.0.0 explicitly.
+    ports:
+      - "${OPSGATE_BIND_IP:-127.0.0.1}:${PORT:-3400}:3400"
+    # Optional .env file — works out of the box in Mock mode even if .env does not exist yet.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      OPSGATE_HOST: 0.0.0.0
+      PORT: 3400
+      OPSGATE_DB_PATH: /app/data/opsgate.sqlite
+    volumes:
+      - opsgate_data:/app/data
+      # To read auto-synced guardrails/*.md directly on the host machine, replace the named volume above with:
+      # - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+volumes:
+  opsgate_data:
+    name: opsgate_data

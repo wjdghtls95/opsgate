@@ -224,6 +224,23 @@ export class RunsRepository {
     return rows.map((row) => this.mapRun(row));
   }
 
+  /**
+   * Finds runs left in `approved` state with a persisted `inFlightStep` marker
+   * (indicating an abrupt SIGKILL / OOM / power-loss crash during an external publish call).
+   */
+  listApprovedWithInFlightStep(): RunRecord[] {
+    const rows = this.sqlite.db
+      .prepare(
+        `SELECT * FROM runs
+         WHERE status = 'approved'
+           AND published_json IS NOT NULL
+           AND published_json LIKE '%"inFlightStep"%'`,
+      )
+      .all() as unknown as RunRow[];
+
+    return rows.map((row) => this.mapRun(row)).filter((run) => Boolean(run.published?.inFlightStep));
+  }
+
   createApprovalLedger(runId: string, payloadHash: string): ApprovalRecord {
     const id = `apr_${randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();

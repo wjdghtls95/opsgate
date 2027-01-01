@@ -43,7 +43,7 @@ export class AuthController {
     res.cookie(SESSION_COOKIE_NAME, rawToken, {
       httpOnly: true,
       sameSite: "lax",
-      secure: this.config.value.nodeEnv === "production",
+      secure: this.config.value.cookieSecure,
       path: "/",
       maxAge: SESSION_TTL_MS,
     });
@@ -66,7 +66,7 @@ export class AuthController {
     res.cookie(SESSION_COOKIE_NAME, rawToken, {
       httpOnly: true,
       sameSite: "lax",
-      secure: this.config.value.nodeEnv === "production",
+      secure: this.config.value.cookieSecure,
       path: "/",
       maxAge: SESSION_TTL_MS,
     });
@@ -80,7 +80,12 @@ export class AuthController {
     const cookies = parseCookies(req.headers.cookie);
 
     this.auth.logout(cookies[SESSION_COOKIE_NAME]);
-    res.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+    res.clearCookie(SESSION_COOKIE_NAME, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: this.config.value.cookieSecure,
+      path: "/",
+    });
 
     return { ok: true };
   }
