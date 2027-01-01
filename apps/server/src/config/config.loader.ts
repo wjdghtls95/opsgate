@@ -87,7 +87,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OpsGateConfig 
     host: cleanEnvValue(env.OPSGATE_HOST) ?? (nodeEnv === "production" ? "0.0.0.0" : "127.0.0.1"),
     port: Number(env.PORT ?? 3400),
     dbPath: cleanEnvValue(env.OPSGATE_DB_PATH) ?? "./data/opsgate.sqlite",
-    autoApproveLowRisk: env.OPSGATE_AUTO_APPROVE_LOW_RISK === "true",
     allowSelfApproval: env.OPSGATE_ALLOW_SELF_APPROVAL === "true",
     disableLoginRateLimit: resolveDisableLoginRateLimit(nodeEnv, env.OPSGATE_DISABLE_LOGIN_RATE_LIMIT),
     bootstrapEmail: cleanEnvValue(env.OPSGATE_BOOTSTRAP_EMAIL),

@@ -23,9 +23,13 @@ export const RunStatusSchema = z.enum([
   "held",
   "rejected",
   "published",
+  "publish_uncertain",
   "failed",
 ]);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
+
+export const AnalysisSourceSchema = z.enum(["llm", "rule_demo", "fallback_on_error"]);
+export type AnalysisSource = z.infer<typeof AnalysisSourceSchema>;
 
 export const ThreadMessageInputSchema = z.object({
   author: z.string().min(1).max(80),
@@ -94,6 +98,9 @@ export const AnalysisReportSchema = z.object({
   relatedHistoryIds: z.array(z.string()),
   visual: VisualArtifactSchema,
   maskedInputPreview: z.string(),
+  analysisSource: AnalysisSourceSchema.optional(),
+  llmProvider: z.string().optional(),
+  llmFailureReason: z.string().optional(),
 });
 export type AnalysisReport = z.infer<typeof AnalysisReportSchema>;
 
@@ -123,6 +130,22 @@ export const ApprovalDecisionInputSchema = z.object({
     .regex(/^[0-9a-f]{16}$/, "expectedHash는 16자리 hex 해시여야 합니다"),
 });
 export type ApprovalDecisionInput = z.infer<typeof ApprovalDecisionInputSchema>;
+
+export const RecordPublishCheckpointInputSchema = z
+  .object({
+    notionUrl: z.string().trim().url("올바른 Notion URL을 입력해 주세요").max(500).optional(),
+    jiraKey: z
+      .string()
+      .trim()
+      .regex(/^[A-Z][A-Z0-9_]{1,19}-\d+$/, "Jira 티켓 키 형식이 올바르지 않습니다 (예: OPS-101)")
+      .optional(),
+    jiraUrl: z.string().trim().url("올바른 Jira URL을 입력해 주세요").max(500).optional(),
+    resumePublish: z.boolean().default(true),
+  })
+  .refine((value) => Boolean(value.notionUrl || value.jiraKey), {
+    message: "이미 생성된 Notion URL 또는 Jira 티켓 키 중 하나 이상을 입력해 주세요",
+  });
+export type RecordPublishCheckpointInput = z.infer<typeof RecordPublishCheckpointInputSchema>;
 
 export type ApprovalStatus = "pending" | "approved" | "held" | "rejected" | "invalidated";
 

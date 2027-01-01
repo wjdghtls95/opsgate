@@ -1,5 +1,8 @@
 import type { ActionItem, RunRecord } from "@opsgate/shared";
+import { AppError } from "../../common/errors/app.error.js";
 import { fetchWithTimeout, readErrorSnippet } from "../../common/utils/http.util.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import { ExternalHttpError } from "../../common/utils/publish-error.util.js";
 import type { CreatedTicket, TrackerAdapter, TrackerTargetOptions } from "../integrations.types.js";
 import type {
   JiraAdfParagraphNode,
@@ -72,9 +75,10 @@ export class JiraTrackerAdapter implements TrackerAdapter {
     const basicAuth = Buffer.from(`${this.email}:${this.apiToken}`).toString("base64");
     const effectiveProjectKey = target?.projectKey?.trim() || this.projectKey;
 
+    const safeTitle = maskSensitiveData(item.title);
     const plainLines = [
-      item.description?.trim() ?? "",
-      item.ownerRole?.trim() ? `담당 역할: ${item.ownerRole.trim()}` : "",
+      item.description?.trim() ? maskSensitiveData(item.description.trim()) : "",
+      item.ownerRole?.trim() ? `담당 역할: ${maskSensitiveData(item.ownerRole.trim())}` : "",
       `원본 Run: ${run.id} (스레드: ${run.threadId})`,
     ].filter(Boolean);
 
@@ -105,7 +109,7 @@ export class JiraTrackerAdapter implements TrackerAdapter {
       cleanBaseUrl,
       basicAuth,
       effectiveProjectKey,
-      item.title,
+      safeTitle,
       issueType,
       descriptionParagraphs,
     );
@@ -119,7 +123,7 @@ export class JiraTrackerAdapter implements TrackerAdapter {
           cleanBaseUrl,
           basicAuth,
           effectiveProjectKey,
-          item.title,
+          safeTitle,
           refreshedType,
           descriptionParagraphs,
         );
@@ -128,7 +132,7 @@ export class JiraTrackerAdapter implements TrackerAdapter {
 
     if (!response.ok) {
       const errorSnippet = await readErrorSnippet(response);
-      throw new Error(`Jira API ${response.status}: ${errorSnippet}`);
+      throw new ExternalHttpError("jira", response.status, errorSnippet);
     }
 
     const data = (await response.json()) as JiraCreateIssueResponse;
@@ -181,19 +185,36 @@ export class JiraTrackerAdapter implements TrackerAdapter {
       return cached;
     }
 
-    const response = await fetchWithTimeout(
-      `${cleanBaseUrl}/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`,
-      {
-        headers: {
-          Authorization: `Basic ${basicAuth}`,
-          Accept: "application/json",
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        `${cleanBaseUrl}/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`,
+        {
+          headers: {
+            Authorization: `Basic ${basicAuth}`,
+            Accept: "application/json",
+          },
         },
-      },
-    );
+      );
+    } catch (err) {
+      throw new AppError({
+        code: "PUBLISH_PREFLIGHT_FAILED",
+        httpStatus: 502,
+        layer: "adapter:jira",
+        internalMessage: `Jira createmeta lookup failed before issue creation: ${err instanceof Error ? err.message : String(err)}`,
+        publicMessage: "Jira 이슈 유형 정보를 조회하지 못했습니다. 잠시 후 자동 재시도됩니다",
+      });
+    }
 
     if (!response.ok) {
       const errorSnippet = await readErrorSnippet(response);
-      throw new Error(`Jira createmeta API ${response.status}: ${errorSnippet}`);
+      throw new AppError({
+        code: "PUBLISH_PREFLIGHT_FAILED",
+        httpStatus: 502,
+        layer: "adapter:jira",
+        internalMessage: `Jira createmeta API ${response.status}: ${errorSnippet}`,
+        publicMessage: "Jira 이슈 유형 정보를 조회하지 못했습니다. 잠시 후 자동 재시도됩니다",
+      });
     }
 
     const meta = (await response.json()) as JiraCreateMetaIssueTypesResponse;

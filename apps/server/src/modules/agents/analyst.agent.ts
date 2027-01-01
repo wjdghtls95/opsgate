@@ -1,8 +1,10 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import {
   ActionItemSchema,
   type ActionItem,
   type AnalysisReport,
+  type AnalysisSource,
   type CostEstimate,
   type GuardrailRecord,
   type IncomingThreadInput,
@@ -12,6 +14,7 @@ import {
 } from "@opsgate/shared";
 import { LLM_PROVIDER_TOKEN } from "../../common/constants/di-tokens.js";
 import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import { ErrorLogsRepository } from "../../database/repositories/error-logs.repository.js";
 import { PricingRulesRepository } from "../../database/repositories/pricing-rules.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import type { LlmProvider } from "../../integrations/integrations.types.js";
@@ -38,6 +41,7 @@ export class AnalystAgent {
     @Inject(PricingRulesRepository) private readonly pricingRules: PricingRulesRepository,
     @Inject(RunsRepository) private readonly runs: RunsRepository,
     @Inject(LLM_PROVIDER_TOKEN) private readonly llm: LlmProvider,
+    @Optional() @Inject(ErrorLogsRepository) private readonly errorLogs?: ErrorLogsRepository,
   ) {}
 
   async run(
@@ -81,37 +85,139 @@ export class AnalystAgent {
       structuredData,
     ].join("\n");
 
-    const llmDraft = await this.llm.completeJson<LlmAnalysisDraft>(
-      ANALYST_SYSTEM_PROMPT,
-      userPrompt,
-      () => fallbackDraft,
-    );
+    let llmDraft: LlmAnalysisDraft;
+    let analysisSource: AnalysisSource;
+    let llmProvider = this.llm.name;
+    let llmFailureReason: string | undefined;
 
-    const validatedDecisions = Array.isArray(llmDraft.decisions)
+    if (this.llm.completeJsonWithMeta) {
+      const metaResult = await this.llm.completeJsonWithMeta<LlmAnalysisDraft>(
+        ANALYST_SYSTEM_PROMPT,
+        userPrompt,
+        () => fallbackDraft,
+      );
+      llmDraft = metaResult.data;
+      analysisSource = metaResult.source;
+      llmProvider = metaResult.provider;
+      llmFailureReason = metaResult.failureReason;
+    } else {
+      let fallbackInvoked = false;
+      try {
+        llmDraft = await this.llm.completeJson<LlmAnalysisDraft>(ANALYST_SYSTEM_PROMPT, userPrompt, () => {
+          fallbackInvoked = true;
+          return fallbackDraft;
+        });
+        if (!this.llm.isLive) {
+          analysisSource = "rule_demo";
+        } else if (fallbackInvoked) {
+          analysisSource = "fallback_on_error";
+          llmFailureReason = `${this.llm.name} fell back to rule summary`;
+        } else {
+          analysisSource = "llm";
+        }
+      } catch (err) {
+        llmDraft = fallbackDraft;
+        analysisSource = "fallback_on_error";
+        llmFailureReason = maskSensitiveData(err instanceof Error ? err.message : String(err)).slice(0, 240);
+      }
+    }
+
+    const hasValidBackground = typeof llmDraft?.background === "string" && llmDraft.background.trim().length > 0;
+
+    const decisionsIsArray = Array.isArray(llmDraft?.decisions);
+    const validatedDecisions = decisionsIsArray
       ? llmDraft.decisions.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
       : [];
-    const validatedRisks = Array.isArray(llmDraft.risks)
+    const droppedDecisions = decisionsIsArray ? llmDraft.decisions.length - validatedDecisions.length : 0;
+
+    const risksIsArray = Array.isArray(llmDraft?.risks);
+    const validatedRisks = risksIsArray
       ? llmDraft.risks.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
       : [];
-    const validatedActionItems: ActionItem[] = Array.isArray(llmDraft.actionItems)
+    const droppedRisks = risksIsArray ? llmDraft.risks.length - validatedRisks.length : 0;
+
+    const actionItemsIsArray = Array.isArray(llmDraft?.actionItems);
+    const validatedActionItems: ActionItem[] = actionItemsIsArray
       ? llmDraft.actionItems
           .map((item) => ActionItemSchema.safeParse(item))
           .filter((parsed): parsed is { success: true; data: ActionItem } => parsed.success)
           .map((parsed) => parsed.data)
       : [];
+    const droppedActionItems = actionItemsIsArray ? llmDraft.actionItems.length - validatedActionItems.length : 0;
+
+    // Issue B fix: if ANY field failed validation, was dropped, or had to be replaced with static fallback text,
+    // surface `fallback_on_error` + `error_logs` instead of pretending the static fallback came from the LLM.
+    // Intentional empty arrays (`[]`) returned by the LLM are preserved without triggering fallback or error.
+    if (analysisSource === "llm") {
+      const partialIssues: string[] = [];
+
+      if (!hasValidBackground) {
+        partialIssues.push("background missing/invalid");
+      }
+      if (!decisionsIsArray) {
+        partialIssues.push("decisions not an array");
+      } else if (droppedDecisions > 0) {
+        partialIssues.push(`decisions dropped ${droppedDecisions} invalid item(s)`);
+      }
+      if (!risksIsArray) {
+        partialIssues.push("risks not an array");
+      } else if (droppedRisks > 0) {
+        partialIssues.push(`risks dropped ${droppedRisks} invalid item(s)`);
+      }
+      if (!actionItemsIsArray) {
+        partialIssues.push("actionItems not an array");
+      } else if (droppedActionItems > 0) {
+        partialIssues.push(`actionItems dropped ${droppedActionItems} invalid item(s)`);
+      }
+
+      if (partialIssues.length > 0) {
+        analysisSource = "fallback_on_error";
+        llmFailureReason = `${llmProvider} returned partially invalid JSON (${partialIssues.join("; ")})`;
+      }
+    }
+
+    if (analysisSource === "fallback_on_error") {
+      try {
+        this.errorLogs?.record({
+          traceId: `err_${randomUUID().slice(0, 8)}`,
+          projectId: input.projectId,
+          runId: currentRunId ?? null,
+          errorCode: "LLM_ANALYSIS_FAILED",
+          httpStatus: 502,
+          layer: "agent:analyst",
+          exceptionName: "LlmProviderError",
+          internalMessage: `[${llmProvider}] ${llmFailureReason ?? "LLM analysis failed; fell back to rule summary"}`,
+        });
+      } catch {
+        // Never crash analysis flow if error logging fails
+      }
+    }
+
+    const finalDecisions =
+      decisionsIsArray && (validatedDecisions.length > 0 || llmDraft.decisions.length === 0)
+        ? validatedDecisions
+        : fallbackDraft.decisions;
+    const finalRisks =
+      risksIsArray && (validatedRisks.length > 0 || llmDraft.risks.length === 0)
+        ? validatedRisks
+        : fallbackDraft.risks;
+    const finalActionItems =
+      actionItemsIsArray && (validatedActionItems.length > 0 || llmDraft.actionItems.length === 0)
+        ? validatedActionItems
+        : fallbackDraft.actionItems;
 
     return {
-      background:
-        typeof llmDraft.background === "string" && llmDraft.background.trim().length > 0
-          ? llmDraft.background
-          : fallbackDraft.background,
-      decisions: validatedDecisions.length > 0 ? validatedDecisions : fallbackDraft.decisions,
-      risks: validatedRisks.length > 0 ? validatedRisks : fallbackDraft.risks,
-      actionItems: validatedActionItems.length > 0 ? validatedActionItems : fallbackDraft.actionItems,
+      background: hasValidBackground ? llmDraft.background : fallbackDraft.background,
+      decisions: finalDecisions,
+      risks: finalRisks,
+      actionItems: finalActionItems,
       estimate,
       relatedHistoryIds,
       visual,
       maskedInputPreview: maskedConversation.slice(0, 500),
+      analysisSource,
+      llmProvider,
+      ...(llmFailureReason ? { llmFailureReason } : {}),
     };
   }
 

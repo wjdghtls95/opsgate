@@ -1,13 +1,17 @@
 import { Body, Controller, Get, Inject, Param, Post, Query, Req } from "@nestjs/common";
 import { ApiBody, ApiCookieAuth, ApiOperation, ApiParam, ApiQuery, ApiTags } from "@nestjs/swagger";
-import { ApprovalDecisionInputSchema, IncomingThreadInputSchema } from "@opsgate/shared";
+import {
+  ApprovalDecisionInputSchema,
+  IncomingThreadInputSchema,
+  RecordPublishCheckpointInputSchema,
+} from "@opsgate/shared";
 import { Roles } from "../../common/decorators/roles.decorator.js";
 import { AppError } from "../../common/errors/app.error.js";
 import type { AuthenticatedRequest } from "../../common/types/http.types.js";
 import { parseOrThrow } from "../../common/utils/validation.util.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
 import { OpsGateOrchestrator } from "../agents/orchestrator.service.js";
-import { ApprovalDecisionDto, IngestThreadDto } from "./runs.dto.js";
+import { ApprovalDecisionDto, IngestThreadDto, RecordPublishCheckpointDto } from "./runs.dto.js";
 
 @ApiTags("OpsGate Runs")
 @ApiCookieAuth()
@@ -86,6 +90,25 @@ export class RunsController {
       },
       input,
     );
+
+    return { run };
+  }
+
+  @Post(":id/publish-checkpoint")
+  @Roles("owner", "approver")
+  @ApiParam({ name: "id", description: "복구할 실행(Run) ID", example: "run_example" })
+  @ApiBody({ type: RecordPublishCheckpointDto })
+  @ApiOperation({
+    summary: "발행 결과 불명(publish_uncertain) 실행 건에 이미 생성된 Notion URL·Jira 키 기록 및 남은 항목 이어서 발행",
+  })
+  async recordPublishCheckpoint(@Param("id") id: string, @Body() body: unknown) {
+    const input = parseOrThrow(RecordPublishCheckpointInputSchema, body, {
+      layer: "controller:runs",
+      publicMessage: "이미 생성된 Notion URL 또는 Jira 티켓 키(예: OPS-101) 형식을 확인해 주세요",
+      runId: id,
+    });
+
+    const run = await this.orchestrator.recordPublishCheckpoint(id, input);
 
     return { run };
   }

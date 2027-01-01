@@ -1,6 +1,7 @@
-import { fetchWithTimeout } from "../../common/utils/http.util.js";
+import { fetchWithTimeout, readErrorSnippet } from "../../common/utils/http.util.js";
 import { extractJsonObject } from "../../common/utils/json.util.js";
-import type { LlmProvider } from "../integrations.types.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import type { LlmCompletionResult, LlmProvider } from "../integrations.types.js";
 import type {
   OpenAiChatCompletionRequest,
   OpenAiChatCompletionResponse,
@@ -31,6 +32,15 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
   }
 
   async completeJson<T>(systemPrompt: string, userPrompt: string, fallback: () => T): Promise<T> {
+    const result = await this.completeJsonWithMeta(systemPrompt, userPrompt, fallback);
+    return result.data;
+  }
+
+  async completeJsonWithMeta<T>(
+    systemPrompt: string,
+    userPrompt: string,
+    fallback: () => T,
+  ): Promise<LlmCompletionResult<T>> {
     const requestBody: OpenAiChatCompletionRequest = {
       model: this.model,
       temperature: 0.2,
@@ -57,16 +67,41 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
       });
 
       if (!response.ok) {
-        return fallback();
+        const snippet = maskSensitiveData(await readErrorSnippet(response, 160));
+        return {
+          data: fallback(),
+          source: "fallback_on_error",
+          provider: this.name,
+          failureReason: `${this.name} API HTTP ${response.status}${snippet ? `: ${snippet}` : ""}`,
+        };
       }
 
       const data = (await response.json()) as OpenAiChatCompletionResponse;
       const content = data.choices?.[0]?.message?.content ?? "";
       const parsed = extractJsonObject<T>(content);
 
-      return parsed ?? fallback();
-    } catch {
-      return fallback();
+      if (!parsed) {
+        return {
+          data: fallback(),
+          source: "fallback_on_error",
+          provider: this.name,
+          failureReason: `${this.name} API returned non-JSON or empty response`,
+        };
+      }
+
+      return {
+        data: parsed,
+        source: "llm",
+        provider: this.name,
+      };
+    } catch (err) {
+      const message = maskSensitiveData(err instanceof Error ? err.message : String(err));
+      return {
+        data: fallback(),
+        source: "fallback_on_error",
+        provider: this.name,
+        failureReason: `${this.name} API request failed: ${message}`.slice(0, 240),
+      };
     }
   }
 }

@@ -3,13 +3,18 @@ import type {
   AnalysisReport,
   ApprovalDecisionInput,
   IncomingThreadInput,
+  PublishedLinks,
   PublishTargets,
+  RecordPublishCheckpointInput,
   RunRecord,
   TriageResult,
 } from "@opsgate/shared";
 import { AppError } from "../../common/errors/app.error.js";
 import { computePayloadHash } from "../../common/utils/crypto.util.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import { isUncertainPublishError } from "../../common/utils/publish-error.util.js";
 import { computePublishHash } from "../../common/utils/publish-hash.util.js";
+import { assertSafeExternalUrl } from "../../common/utils/url-safety.util.js";
 import { ConfigService } from "../../config/config.service.js";
 import { GuardrailsRepository } from "../../database/repositories/guardrails.repository.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
@@ -57,10 +62,11 @@ export class OpsGateOrchestrator {
       }
     }
 
-    const triageResult = this.triage.run(input, this.config.value.autoApproveLowRisk);
+    const maskedTitle = maskSensitiveData(input.title);
+    const triageResult = this.triage.run(input);
     const initialInputHash = computePayloadHash({
       projectId: input.projectId,
-      title: input.title,
+      title: maskedTitle,
       messages: input.messages,
       category: triageResult.category,
     });
@@ -70,7 +76,7 @@ export class OpsGateOrchestrator {
       source: input.source,
       channelId: input.channelId,
       threadId: input.threadId,
-      title: input.title,
+      title: maskedTitle,
       payloadHash: initialInputHash,
       dedupeKey: triageResult.dedupeKey,
       requestedBy: requestedBy ?? null,
@@ -80,6 +86,19 @@ export class OpsGateOrchestrator {
     const activeGuardrails = this.guardrails.listActiveForPrompt(run.projectId, triageResult.category);
     const visual = this.visualizer.run(input, triageResult);
     const analysis = await this.analyst.run(input, triageResult, visual, run.id, activeGuardrails);
+
+    // Append explicit AI failure reason to approval reasons when live LLM fell back to rules.
+    const effectiveTriage: TriageResult =
+      analysis.analysisSource === "fallback_on_error"
+        ? {
+            ...triageResult,
+            requiresHumanApproval: true,
+            approvalReasons: [
+              ...triageResult.approvalReasons,
+              "AI 분석 실패로 고정 규칙 요약으로 대체됨 (사람 확인 필수)",
+            ],
+          }
+        : triageResult;
 
     const project = this.projects.findById(run.projectId);
     const publishTargets: PublishTargets = {
@@ -95,21 +114,14 @@ export class OpsGateOrchestrator {
 
     const analyzedRun = this.runs.update(run.id, {
       status: "analyzed",
-      triage: triageResult,
+      triage: effectiveTriage,
       analysis,
       publishTargets,
       appliedGuardrailIds: activeGuardrails.map((rule) => rule.id),
       payloadHash: publishHash,
     });
 
-    if (triageResult.requiresHumanApproval) {
-      return this.requestHumanApproval(analyzedRun, triageResult, analysis);
-    }
-
-    const publishJobId = this.enqueuePublishJob(analyzedRun);
-    await this.executeQueuedPublish(analyzedRun, analysis, publishJobId);
-
-    return this.runs.findById(analyzedRun.id)!;
+    return this.requestHumanApproval(analyzedRun, effectiveTriage, analysis);
   }
 
   /**
@@ -153,10 +165,11 @@ export class OpsGateOrchestrator {
         return { run: updatedRun, publishJobId };
       }
 
+      const safeTitle = maskSensitiveData(updatedRun.title);
       const content =
         input.decision === "held"
-          ? `⏸️ **[OpsGate 보류]** ${updatedRun.title} (담당: ${actor.label}${input.reason ? `, 사유: ${input.reason}` : ""})`
-          : `⛔ **[OpsGate 거부]** ${updatedRun.title} (담당: ${actor.label}, 사유: ${input.reason ?? ""})`;
+          ? `⏸️ **[OpsGate 보류]** ${safeTitle} (담당: ${actor.label}${input.reason ? `, 사유: ${maskSensitiveData(input.reason)}` : ""})`
+          : `⛔ **[OpsGate 거부]** ${safeTitle} (담당: ${actor.label}, 사유: ${maskSensitiveData(input.reason ?? "")})`;
 
       const project = this.projects.findById(updatedRun.projectId);
       const messengerTarget = resolveProjectMessengerTarget(updatedRun, project);
@@ -182,7 +195,12 @@ export class OpsGateOrchestrator {
       this.outbox.markSent(publishJobId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      this.outbox.markFailure(publishJobId, message, this.config.value.nodeEnv === "test" ? 0 : undefined);
+      if (isUncertainPublishError(err)) {
+        this.runs.update(run.id, { status: "publish_uncertain" });
+        this.outbox.markDeadLetter(publishJobId, message);
+      } else {
+        this.outbox.markFailure(publishJobId, message, this.config.value.nodeEnv === "test" ? 0 : undefined);
+      }
       throw err;
     }
   }
@@ -197,6 +215,172 @@ export class OpsGateOrchestrator {
 
     if (publishJobId && run.analysis) {
       await this.executeQueuedPublish(run, run.analysis, publishJobId);
+    }
+
+    return this.runs.findById(runId)!;
+  }
+
+  /**
+   * Escape hatch (Option C-1) for runs halted in `publish_uncertain` after a timeout/gateway failure:
+   * records an already-created external Notion URL and/or Jira ticket key into the run checkpoint so
+   * PublisherService skips the already-created item and resumes remaining items with zero duplicates.
+   */
+  async recordPublishCheckpoint(runId: string, input: RecordPublishCheckpointInput): Promise<RunRecord> {
+    const { updatedRun, publishJobId } = this.sqlite.transaction(() => {
+      const existingRun = this.runs.findById(runId);
+
+      if (!existingRun) {
+        throw new AppError({
+          code: "RUN_NOT_FOUND",
+          httpStatus: 404,
+          layer: "service:orchestrator",
+          internalMessage: `Publish checkpoint attempted on missing run: ${runId}`,
+          runId,
+        });
+      }
+
+      if (existingRun.status !== "publish_uncertain") {
+        throw new AppError({
+          code: "RUN_NOT_UNCERTAIN",
+          httpStatus: 409,
+          layer: "service:orchestrator",
+          internalMessage: `Publish checkpoint rejected on run ${runId} with status=${existingRun.status}`,
+          publicMessage: `발행 결과 불명(publish_uncertain) 상태의 실행 건만 체크포인트를 수동 기록할 수 있습니다 (현재: ${existingRun.status})`,
+          projectId: existingRun.projectId,
+          runId,
+        });
+      }
+
+      if (!existingRun.analysis || existingRun.approval?.status !== "approved") {
+        throw new AppError({
+          code: "PUBLISH_APPROVAL_REQUIRED",
+          httpStatus: 409,
+          layer: "service:orchestrator",
+          internalMessage: `Publish checkpoint rejected on unapproved run ${runId}`,
+          publicMessage: "승인 완료된 실행 건만 발행 체크포인트를 기록할 수 있습니다",
+          projectId: existingRun.projectId,
+          runId,
+        });
+      }
+
+      const existingLinks: PublishedLinks = existingRun.published ?? {
+        jiraKeys: [],
+        jiraUrls: [],
+      };
+      let notionUrl = existingLinks.notionUrl;
+      const jiraKeys = [...(existingLinks.jiraKeys ?? [])];
+      const jiraUrls = [...(existingLinks.jiraUrls ?? [])];
+
+      if (input.notionUrl) {
+        let normalizedNotionUrl: string;
+        try {
+          normalizedNotionUrl = assertSafeExternalUrl(input.notionUrl).toString();
+        } catch (err) {
+          throw new AppError({
+            code: "INVALID_CHECKPOINT_URL",
+            httpStatus: 400,
+            layer: "service:orchestrator",
+            internalMessage: `Unsafe Notion checkpoint URL on run ${runId}: ${err instanceof Error ? err.message : String(err)}`,
+            publicMessage: "안전한 외부 http(s) Notion URL만 기록할 수 있습니다",
+            projectId: existingRun.projectId,
+            runId,
+          });
+        }
+
+        if (notionUrl && notionUrl !== normalizedNotionUrl) {
+          throw new AppError({
+            code: "CHECKPOINT_CONFLICT",
+            httpStatus: 409,
+            layer: "service:orchestrator",
+            internalMessage: `Run ${runId} already has notionUrl recorded`,
+            publicMessage: "이미 다른 Notion URL이 체크포인트에 기록되어 있습니다",
+            projectId: existingRun.projectId,
+            runId,
+          });
+        }
+
+        notionUrl = normalizedNotionUrl;
+      }
+
+      if (input.jiraKey) {
+        const cleanKey = input.jiraKey.trim();
+
+        if (jiraKeys.includes(cleanKey)) {
+          throw new AppError({
+            code: "CHECKPOINT_CONFLICT",
+            httpStatus: 409,
+            layer: "service:orchestrator",
+            internalMessage: `Duplicate Jira checkpoint key ${cleanKey} on run ${runId}`,
+            publicMessage: `Jira 티켓 키 '${cleanKey}'는 이미 체크포인트에 기록되어 있습니다`,
+            projectId: existingRun.projectId,
+            runId,
+          });
+        }
+
+        if (jiraKeys.length >= existingRun.analysis.actionItems.length) {
+          throw new AppError({
+            code: "CHECKPOINT_EXCEEDS_ITEMS",
+            httpStatus: 409,
+            layer: "service:orchestrator",
+            internalMessage: `Jira checkpoints (${jiraKeys.length}) already match actionItems (${existingRun.analysis.actionItems.length}) for run ${runId}`,
+            publicMessage: "모든 액션 아이템에 해당하는 Jira 티켓 키가 이미 기록되어 있습니다",
+            projectId: existingRun.projectId,
+            runId,
+          });
+        }
+
+        let resolvedJiraUrl = "";
+        if (input.jiraUrl) {
+          try {
+            resolvedJiraUrl = assertSafeExternalUrl(input.jiraUrl).toString();
+          } catch (err) {
+            throw new AppError({
+              code: "INVALID_CHECKPOINT_URL",
+              httpStatus: 400,
+              layer: "service:orchestrator",
+              internalMessage: `Unsafe Jira checkpoint URL on run ${runId}: ${err instanceof Error ? err.message : String(err)}`,
+              publicMessage: "안전한 외부 http(s) Jira URL만 기록할 수 있습니다",
+              projectId: existingRun.projectId,
+              runId,
+            });
+          }
+        } else if (this.config.value.jiraBaseUrl) {
+          resolvedJiraUrl = `${this.config.value.jiraBaseUrl.replace(/\/$/, "")}/browse/${cleanKey}`;
+        }
+
+        jiraKeys.push(cleanKey);
+        jiraUrls.push(resolvedJiraUrl);
+      }
+
+      const nextPublished: PublishedLinks = {
+        ...existingLinks,
+        ...(notionUrl ? { notionUrl } : {}),
+        jiraKeys,
+        jiraUrls,
+      };
+
+      const saved = this.runs.update(runId, { published: nextPublished });
+
+      let jobId: string | null = null;
+      if (input.resumePublish) {
+        const key = `publish:${saved.projectId}:${saved.id}:${saved.payloadHash}`;
+        const existingJob = this.outbox.findByIdempotencyKey(key);
+        if (existingJob) {
+          if (existingJob.status === "dlq" || existingJob.status === "failed") {
+            this.outbox.requeueDlqJob(existingJob.id);
+          }
+          this.outbox.claimLease(existingJob.id, PUBLISH_LEASE_MS);
+          jobId = existingJob.id;
+        } else {
+          jobId = this.enqueuePublishJob(saved);
+        }
+      }
+
+      return { updatedRun: saved, publishJobId: jobId };
+    });
+
+    if (publishJobId && updatedRun.analysis) {
+      await this.executeQueuedPublish(updatedRun, updatedRun.analysis, publishJobId);
     }
 
     return this.runs.findById(runId)!;
@@ -298,15 +482,26 @@ export class OpsGateOrchestrator {
         awaiting.publishTargets?.jiraProjectKey ? `Jira(${awaiting.publishTargets.jiraProjectKey})` : "Jira(Mock)",
       ].join(" · ");
 
+      const safeTitle = maskSensitiveData(awaiting.title);
+      const analysisSourceLine =
+        analysis.analysisSource === "fallback_on_error"
+          ? `⚠️ **[경고: AI 분석 실패 — 고정 규칙 요약으로 대체됨]** 사유: ${maskSensitiveData(analysis.llmFailureReason ?? "LLM 호출 오류")}`
+          : analysis.analysisSource === "rule_demo"
+            ? `- 분석 출처: 고정 규칙 데모 (\`${analysis.llmProvider ?? "local-rule-demo"}\`)`
+            : analysis.analysisSource === "llm"
+              ? `- 분석 출처: AI (\`${analysis.llmProvider ?? "llm"}\`)`
+              : null;
+
       const previewText = [
-        `🔎 **[OpsGate 검토 요청]** ${awaiting.title}`,
+        `🔎 **[OpsGate 검토 요청]** ${safeTitle}`,
+        ...(analysisSourceLine ? [analysisSourceLine] : []),
         `- 프로젝트: \`${awaiting.projectId}\` | 분류: \`${triageResult.category}\` | 위험도: **${triageResult.riskLevel.toUpperCase()}**`,
         `- 발행 대상: ${targetSummary} | 해시: \`${awaiting.payloadHash}\``,
         `- 사유: ${triageResult.approvalReasons.join(" / ")}`,
         `- 타당성: \`${analysis.estimate.feasible}\` | 공수: ${analysis.estimate.effortHoursMin}~${analysis.estimate.effortHoursMax}h | 월 비용: ${analysis.estimate.monthlyCostKrwMin.toLocaleString()}~${analysis.estimate.monthlyCostKrwMax.toLocaleString()}원`,
-        `- 배경: ${analysis.background.slice(0, 240)}`,
-        `- 결정 사항: ${analysis.decisions.join(" / ").slice(0, 240)}`,
-        `- 액션 아이템: ${analysis.actionItems.map((item) => `[${item.priority}/${item.ownerRole}] ${item.title}`).join(" / ").slice(0, 300)}`,
+        `- 배경: ${maskSensitiveData(analysis.background).slice(0, 240)}`,
+        `- 결정 사항: ${maskSensitiveData(analysis.decisions.join(" / ")).slice(0, 240)}`,
+        `- 액션 아이템: ${maskSensitiveData(analysis.actionItems.map((item) => `[${item.priority}/${item.ownerRole}] ${item.title}`).join(" / ")).slice(0, 300)}`,
         `※ 전체 결정·액션 상세·리스크는 어드민 콘솔에서 확인 후 승인하세요.`,
       ].join("\n");
 

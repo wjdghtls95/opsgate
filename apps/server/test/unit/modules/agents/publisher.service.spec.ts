@@ -62,7 +62,7 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
         }
 
         if (jiraAttempt === 2) {
-          return new Response("Service Unavailable", { status: 503 });
+          return new Response("Too Many Requests", { status: 429 });
         }
 
         createdJiraPayloads.push(parsed);
@@ -92,8 +92,8 @@ describe("PublisherService (per-ticket Jira checkpoint & per-project targets)", 
         expectedHash: run.payloadHash,
       });
 
-      // First publish: Notion succeeds, Jira #1 (OPS-1) succeeds, Jira #2 throws 503
-      await expect(publisher.publish(db.runs.findById(run.id)!, report)).rejects.toThrow(/Jira API 503/);
+      // First publish: Notion succeeds, Jira #1 (OPS-1) succeeds, Jira #2 throws 429 (definite not created)
+      await expect(publisher.publish(db.runs.findById(run.id)!, report)).rejects.toThrow(/Jira API 429/);
 
       const afterFirstFail = db.runs.findById(run.id)!;
       expect(afterFirstFail.published?.notionUrl).toContain("https://notion.so/mock/");

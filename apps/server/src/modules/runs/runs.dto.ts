@@ -110,3 +110,34 @@ export class ApprovalDecisionDto {
   })
   expectedHash!: string;
 }
+
+export class RecordPublishCheckpointDto {
+  @ApiPropertyOptional({
+    type: String,
+    example: "https://www.notion.so/opsgate-summary-1234",
+    description: "외부 Notion에 이미 생성된 페이지 URL (타임아웃 복구 시 입력)",
+  })
+  notionUrl?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "OPS-101",
+    description: "외부 Jira에 이미 생성된 티켓 키 (예: OPS-101)",
+  })
+  jiraKey?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: "https://example.atlassian.net/browse/OPS-101",
+    description: "외부 Jira 티켓 URL (선택 — 비우면 JIRA_BASE_URL 기준 자동 조합)",
+  })
+  jiraUrl?: string;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    default: true,
+    example: true,
+    description: "체크포인트 저장 직후 남은 항목 발행을 즉시 이어서 진행할지 여부 (기본 true)",
+  })
+  resumePublish?: boolean;
+}

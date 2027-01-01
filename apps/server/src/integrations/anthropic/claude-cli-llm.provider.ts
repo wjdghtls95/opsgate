@@ -1,7 +1,8 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { extractJsonObject } from "../../common/utils/json.util.js";
-import type { LlmProvider } from "../integrations.types.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import type { LlmCompletionResult, LlmProvider } from "../integrations.types.js";
 import type {
   ClaudeCliExecResult,
   ClaudeCliJsonEnvelope,
@@ -76,6 +77,15 @@ export class ClaudeCliLlmProvider implements LlmProvider {
   }
 
   async completeJson<T>(systemPrompt: string, userPrompt: string, fallback: () => T): Promise<T> {
+    const result = await this.completeJsonWithMeta(systemPrompt, userPrompt, fallback);
+    return result.data;
+  }
+
+  async completeJsonWithMeta<T>(
+    systemPrompt: string,
+    userPrompt: string,
+    fallback: () => T,
+  ): Promise<LlmCompletionResult<T>> {
     const args = [
       "--print",
       "--output-format",
@@ -102,15 +112,40 @@ export class ClaudeCliLlmProvider implements LlmProvider {
       const envelope = extractJsonObject<ClaudeCliJsonEnvelope>(stdout);
 
       if (envelope?.is_error) {
-        return fallback();
+        const detail = typeof envelope.result === "string" ? maskSensitiveData(envelope.result).slice(0, 160) : "";
+        return {
+          data: fallback(),
+          source: "fallback_on_error",
+          provider: this.name,
+          failureReason: `Claude CLI returned error${detail ? `: ${detail}` : ""}`,
+        };
       }
 
       const rawText = typeof envelope?.result === "string" ? envelope.result : stdout;
       const parsed = extractJsonObject<T>(rawText);
 
-      return parsed ?? fallback();
-    } catch {
-      return fallback();
+      if (!parsed) {
+        return {
+          data: fallback(),
+          source: "fallback_on_error",
+          provider: this.name,
+          failureReason: "Claude CLI returned non-JSON or empty output",
+        };
+      }
+
+      return {
+        data: parsed,
+        source: "llm",
+        provider: this.name,
+      };
+    } catch (err) {
+      const message = maskSensitiveData(err instanceof Error ? err.message : String(err));
+      return {
+        data: fallback(),
+        source: "fallback_on_error",
+        provider: this.name,
+        failureReason: `Claude CLI execution failed: ${message}`.slice(0, 240),
+      };
     }
   }
 }

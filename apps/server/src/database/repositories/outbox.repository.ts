@@ -84,6 +84,14 @@ export class OutboxRepository {
     return rows.map((row) => this.mapRow(row));
   }
 
+  findByIdempotencyKey(idempotencyKey: string): OutboxJob | null {
+    const row = this.sqlite.db
+      .prepare("SELECT * FROM outbox WHERE idempotency_key = ?")
+      .get(idempotencyKey) as OutboxRow | undefined;
+
+    return row ? this.mapRow(row) : null;
+  }
+
   markSent(id: string): void {
     const now = new Date().toISOString();
 
@@ -134,6 +142,36 @@ export class OutboxRepository {
         "UPDATE outbox SET status = ?, attempts = ?, last_error = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?",
       )
       .run(status, attempts, maskSensitiveData(errorMessage), nextAttemptAt, now, id);
+
+    const updated = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as unknown as OutboxRow;
+
+    return this.mapRow(updated);
+  }
+
+  /**
+   * Immediately halts automatic retries by moving the job to `dlq`.
+   * Used when remote mutation outcome is uncertain (e.g. timeout after send) to prevent duplicate external creation.
+   */
+  markDeadLetter(id: string, errorMessage: string): OutboxJob {
+    const row = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as OutboxRow | undefined;
+
+    if (!row) {
+      throw new AppError({
+        code: "OUTBOX_NOT_FOUND",
+        httpStatus: 404,
+        layer: "db:outbox",
+        internalMessage: `Outbox job not found on markDeadLetter: ${id}`,
+      });
+    }
+
+    const attempts = Number(row.attempts) + 1;
+    const now = new Date().toISOString();
+
+    this.sqlite.db
+      .prepare(
+        "UPDATE outbox SET status = 'dlq', attempts = ?, last_error = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(attempts, maskSensitiveData(errorMessage), now, now, id);
 
     const updated = this.sqlite.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as unknown as OutboxRow;
 

@@ -1,5 +1,8 @@
 import type { AnalysisReport, RunRecord } from "@opsgate/shared";
+import { AppError } from "../../common/errors/app.error.js";
 import { fetchWithTimeout, readErrorSnippet } from "../../common/utils/http.util.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import { ExternalHttpError } from "../../common/utils/publish-error.util.js";
 import type { CreatedDocPage, DocsAdapter, DocsTargetOptions } from "../integrations.types.js";
 import type {
   NotionBlock,
@@ -66,9 +69,10 @@ export class NotionDocsAdapter implements DocsAdapter {
     const effectiveDatabaseId = target?.databaseId?.trim() || this.databaseId;
     const hadCachedTitle = this.titlePropertyCache.has(effectiveDatabaseId);
     const titlePropertyName = await this.resolveTitlePropertyName(effectiveDatabaseId);
+    const safeTitle = maskSensitiveData(run.title);
     const children = this.buildPageBlocks(report);
 
-    let response = await this.postCreatePage(effectiveDatabaseId, titlePropertyName, run.title, children);
+    let response = await this.postCreatePage(effectiveDatabaseId, titlePropertyName, safeTitle, children);
 
     // If a cached title property name became stale after a Notion DB column rename,
     // 400 guarantees no page was created -> refresh schema once and retry only if the name changed.
@@ -77,13 +81,13 @@ export class NotionDocsAdapter implements DocsAdapter {
       const refreshedName = await this.resolveTitlePropertyName(effectiveDatabaseId);
 
       if (refreshedName !== titlePropertyName) {
-        response = await this.postCreatePage(effectiveDatabaseId, refreshedName, run.title, children);
+        response = await this.postCreatePage(effectiveDatabaseId, refreshedName, safeTitle, children);
       }
     }
 
     if (!response.ok) {
       const errorSnippet = await readErrorSnippet(response);
-      throw new Error(`Notion API ${response.status}: ${errorSnippet}`);
+      throw new ExternalHttpError("notion", response.status, errorSnippet);
     }
 
     const data = (await response.json()) as NotionCreatePageResponse;
@@ -100,9 +104,9 @@ export class NotionDocsAdapter implements DocsAdapter {
 
     const children: NotionBlock[] = [
       headingBlock("1. 배경 및 요약"),
-      paragraphBlock(report.background),
+      paragraphBlock(maskSensitiveData(report.background)),
       headingBlock("2. 결정 사항"),
-      ...report.decisions.map((decision) => bulletBlock(decision)),
+      ...report.decisions.map((decision) => bulletBlock(maskSensitiveData(decision))),
       headingBlock("3. 타당성·비용·리소스 추정"),
       paragraphBlock(estimateSummary),
     ];
@@ -148,19 +152,36 @@ export class NotionDocsAdapter implements DocsAdapter {
       return cached;
     }
 
-    const response = await fetchWithTimeout(
-      `${NOTION_DATABASES_ENDPOINT}/${encodeURIComponent(databaseId)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          "Notion-Version": NOTION_API_VERSION,
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        `${NOTION_DATABASES_ENDPOINT}/${encodeURIComponent(databaseId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${this.apiKey}`,
+            "Notion-Version": NOTION_API_VERSION,
+          },
         },
-      },
-    );
+      );
+    } catch (err) {
+      throw new AppError({
+        code: "PUBLISH_PREFLIGHT_FAILED",
+        httpStatus: 502,
+        layer: "adapter:notion",
+        internalMessage: `Notion DB metadata lookup failed before page creation: ${err instanceof Error ? err.message : String(err)}`,
+        publicMessage: "Notion 데이터베이스 정보를 조회하지 못했습니다. 잠시 후 자동 재시도됩니다",
+      });
+    }
 
     if (!response.ok) {
       const errorSnippet = await readErrorSnippet(response);
-      throw new Error(`Notion DB metadata API ${response.status}: ${errorSnippet}`);
+      throw new AppError({
+        code: "PUBLISH_PREFLIGHT_FAILED",
+        httpStatus: 502,
+        layer: "adapter:notion",
+        internalMessage: `Notion DB metadata API ${response.status}: ${errorSnippet}`,
+        publicMessage: "Notion 데이터베이스 정보를 조회하지 못했습니다. 잠시 후 자동 재시도됩니다",
+      });
     }
 
     const schema = (await response.json()) as NotionDatabaseSchemaResponse;

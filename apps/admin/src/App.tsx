@@ -13,6 +13,7 @@ import type {
   InitialSetupInput,
   OutboxJob,
   ProjectRecord,
+  RecordPublishCheckpointInput,
   RunRecord,
   UserPublic,
   UserRole,
@@ -231,6 +232,23 @@ export function App() {
       await opsgateApi.decideApproval(run.id, decision, run.payloadHash, reason);
       await refreshData(user, selectedProjectId);
     });
+  }
+
+  async function handleRecordPublishCheckpoint(
+    runId: string,
+    input: RecordPublishCheckpointInput,
+  ): Promise<boolean> {
+    if (!user) {
+      return false;
+    }
+
+    const ok = await runAction(async () => {
+      await opsgateApi.recordPublishCheckpoint(runId, input);
+      await refreshData(user, selectedProjectId);
+      return true;
+    });
+
+    return Boolean(ok);
   }
 
   async function handleRetryOutbox(jobId: string) {
@@ -555,6 +573,7 @@ export function App() {
           busy={busy}
           onIngest={handleIngest}
           onDecision={handleDecision}
+          onRecordPublishCheckpoint={handleRecordPublishCheckpoint}
           onRecordResolution={handleRecordResolution}
         />
       )}

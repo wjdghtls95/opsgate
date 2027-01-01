@@ -1,4 +1,4 @@
-import type { ActionItem, AnalysisReport, RunRecord } from "@opsgate/shared";
+import type { ActionItem, AnalysisReport, AnalysisSource, RunRecord } from "@opsgate/shared";
 
 export interface ApprovalButtonPayload {
   runId: string;
@@ -65,8 +65,20 @@ export interface TrackerAdapter {
   ): Promise<CreatedTicket>;
 }
 
+export interface LlmCompletionResult<T> {
+  data: T;
+  source: AnalysisSource;
+  provider: string;
+  failureReason?: string;
+}
+
 export interface LlmProvider {
   readonly name: string;
   readonly isLive: boolean;
   completeJson<T>(systemPrompt: string, userPrompt: string, fallback: () => T): Promise<T>;
+  completeJsonWithMeta?<T>(
+    systemPrompt: string,
+    userPrompt: string,
+    fallback: () => T,
+  ): Promise<LlmCompletionResult<T>>;
 }

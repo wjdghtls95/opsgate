@@ -2,6 +2,8 @@ import { Inject, Injectable } from "@nestjs/common";
 import type { AnalysisReport, ProjectRecord, PublishedLinks, RunRecord } from "@opsgate/shared";
 import { DOCS_ADAPTER_TOKEN, TRACKER_ADAPTER_TOKEN } from "../../common/constants/di-tokens.js";
 import { AppError } from "../../common/errors/app.error.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import { isUncertainPublishError, toUncertainPublishError } from "../../common/utils/publish-error.util.js";
 import { computePublishHash } from "../../common/utils/publish-hash.util.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { ProjectsRepository } from "../../database/repositories/projects.repository.js";
@@ -124,9 +126,17 @@ export class PublisherService {
       // Checkpoint 1: Notion summary page (skip if already created on an earlier attempt)
       let notionUrl = existingLinks.notionUrl;
       if (!notionUrl) {
-        const notionPage = await this.docs.createSummaryPage(latestRun, report, {
-          databaseId: effectiveNotionDatabaseId || undefined,
-        });
+        let notionPage;
+        try {
+          notionPage = await this.docs.createSummaryPage(latestRun, report, {
+            databaseId: effectiveNotionDatabaseId || undefined,
+          });
+        } catch (err) {
+          if (isUncertainPublishError(err)) {
+            throw toUncertainPublishError("notion", latestRun.id, latestRun.projectId, err);
+          }
+          throw err;
+        }
         notionUrl = notionPage.url;
         this.runs.update(latestRun.id, {
           published: {
@@ -144,7 +154,21 @@ export class PublisherService {
 
       for (let index = jiraKeys.length; index < report.actionItems.length; index += 1) {
         const item = report.actionItems[index];
-        const created = await this.tracker.createTicket(latestRun, item, notionUrl, jiraTarget);
+        let created;
+        try {
+          created = await this.tracker.createTicket(latestRun, item, notionUrl, jiraTarget);
+        } catch (err) {
+          if (isUncertainPublishError(err)) {
+            throw toUncertainPublishError(
+              "jira",
+              latestRun.id,
+              latestRun.projectId,
+              err,
+              `#${index + 1}/${report.actionItems.length}`,
+            );
+          }
+          throw err;
+        }
         jiraKeys.push(created.key);
         jiraUrls.push(created.url);
 
@@ -164,7 +188,7 @@ export class PublisherService {
         .join(", ");
 
       const summaryMessage = [
-        `✅ **[OpsGate 등록 완료]** ${latestRun.title}`,
+        `✅ **[OpsGate 등록 완료]** ${maskSensitiveData(latestRun.title)}`,
         `- Project: \`${latestRun.projectId}\` | Run: \`${latestRun.id}\` | 분류: \`${latestRun.triage?.category ?? "general"}\``,
         `- Notion 문서: ${notionUrl}`,
         jiraKeys.length > 0 ? `- Jira 티켓: ${jiraLinksMarkdown}` : "",
@@ -233,13 +257,9 @@ export class PublisherService {
       }
     }
 
-    const requiresHumanApproval = run.triage?.requiresHumanApproval !== false;
-    if (!requiresHumanApproval) {
-      return;
-    }
-
     const approval = run.approval;
-    const isApprovedState = run.status === "approved" || run.status === "published";
+    const isApprovedState =
+      run.status === "approved" || run.status === "publish_uncertain" || run.status === "published";
 
     if (!approval || approval.status !== "approved" || approval.payloadHash !== run.payloadHash || !isApprovedState) {
       throw new AppError({

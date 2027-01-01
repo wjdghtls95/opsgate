@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from "react";
-import type { ApprovalDecision, CreateResolutionInput, RunRecord } from "@opsgate/shared";
+import type {
+  ApprovalDecision,
+  CreateResolutionInput,
+  RecordPublishCheckpointInput,
+  RunRecord,
+} from "@opsgate/shared";
 import { THREAD_PRESETS } from "../constants/presets";
 
 interface RunsTabProps {
@@ -10,6 +15,7 @@ interface RunsTabProps {
   busy: boolean;
   onIngest: (title: string, threadText: string) => Promise<void>;
   onDecision: (run: RunRecord, decision: ApprovalDecision) => Promise<void>;
+  onRecordPublishCheckpoint: (runId: string, input: RecordPublishCheckpointInput) => Promise<boolean>;
   onRecordResolution: (runId: string, input: CreateResolutionInput) => Promise<boolean>;
 }
 
@@ -21,6 +27,7 @@ export function RunsTab({
   busy,
   onIngest,
   onDecision,
+  onRecordPublishCheckpoint,
   onRecordResolution,
 }: RunsTabProps) {
   const [title, setTitle] = useState(THREAD_PRESETS[0].title);
@@ -30,6 +37,10 @@ export function RunsTab({
   const [fixSummary, setFixSummary] = useState("");
   const [evidenceUrl, setEvidenceUrl] = useState("");
   const [generateDraft, setGenerateDraft] = useState(true);
+  const [recoveringRunId, setRecoveringRunId] = useState<string | null>(null);
+  const [checkpointNotionUrl, setCheckpointNotionUrl] = useState("");
+  const [checkpointJiraKey, setCheckpointJiraKey] = useState("");
+  const [checkpointJiraUrl, setCheckpointJiraUrl] = useState("");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -102,9 +113,135 @@ export function RunsTab({
                 </div>
                 <div className="row">
                   {run.triage && <span className={`badge ${run.triage.riskLevel}`}>risk: {run.triage.riskLevel}</span>}
-                  <span className={`badge ${run.status}`}>{run.status}</span>
+                  {run.analysis?.analysisSource === "llm" && (
+                    <span className="badge live">AI ({run.analysis.llmProvider ?? "llm"})</span>
+                  )}
+                  {run.analysis?.analysisSource === "rule_demo" && <span className="badge">규칙 데모</span>}
+                  {run.analysis?.analysisSource === "fallback_on_error" && (
+                    <span className="badge high">AI 실패·규칙 대체</span>
+                  )}
+                  <span className={`badge ${run.status}`}>
+                    {run.status === "publish_uncertain" ? "발행 결과 불명 (확인 필요)" : run.status}
+                  </span>
                 </div>
               </div>
+
+              {run.analysis?.analysisSource === "fallback_on_error" && (
+                <div
+                  className="code-box"
+                  style={{
+                    marginBottom: 8,
+                    borderColor: "#d97706",
+                    color: "#fcd34d",
+                  }}
+                >
+                  <strong>⚠️ AI 분석 실패 → 고정 규칙 요약으로 대체됨</strong>
+                  <div>
+                    사유: {run.analysis.llmFailureReason ?? "LLM 호출 오류"} (에러 진단 탭에 기록됨 · 승인 전 내용을 직접
+                    확인하세요)
+                  </div>
+                </div>
+              )}
+
+              {run.status === "publish_uncertain" && (
+                <div
+                  className="code-box"
+                  style={{
+                    marginBottom: 8,
+                    borderColor: "#ef4444",
+                    color: "#fca5a5",
+                  }}
+                >
+                  <strong>⚠️ 외부 발행 응답 끊김 — 중복 방지를 위해 자동 재시도 중단됨</strong>
+                  <div>
+                    Notion·Jira에 이미 생성되었는지 먼저 확인하세요. 미생성이라면 Outbox 탭에서 재시도하고, 이미
+                    생성되었다면 아래에서 키/URL을 기록해 해당 항목을 건너뛰고 나머지를 이어서 발행할 수 있습니다.
+                  </div>
+                  {canOperate && (
+                    <div style={{ marginTop: 8 }}>
+                      {recoveringRunId !== run.id ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => {
+                            setRecoveringRunId(run.id);
+                            setCheckpointNotionUrl("");
+                            setCheckpointJiraKey("");
+                            setCheckpointJiraUrl("");
+                          }}
+                        >
+                          이미 생성된 항목 기록 후 이어서 발행
+                        </button>
+                      ) : (
+                        <form
+                          style={{ display: "grid", gap: 6, marginTop: 6 }}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void (async () => {
+                              const payload: RecordPublishCheckpointInput = {
+                                ...(checkpointNotionUrl.trim() ? { notionUrl: checkpointNotionUrl.trim() } : {}),
+                                ...(checkpointJiraKey.trim()
+                                  ? { jiraKey: checkpointJiraKey.trim().toUpperCase() }
+                                  : {}),
+                                ...(checkpointJiraUrl.trim() ? { jiraUrl: checkpointJiraUrl.trim() } : {}),
+                                resumePublish: true,
+                              };
+                              const ok = await onRecordPublishCheckpoint(run.id, payload);
+                              if (ok) {
+                                setRecoveringRunId(null);
+                                setCheckpointNotionUrl("");
+                                setCheckpointJiraKey("");
+                                setCheckpointJiraUrl("");
+                              }
+                            })();
+                          }}
+                        >
+                          {!run.published?.notionUrl && (
+                            <input
+                              className="input"
+                              placeholder="이미 생성된 Notion 페이지 URL (예: https://www.notion.so/...)"
+                              value={checkpointNotionUrl}
+                              onChange={(event) => setCheckpointNotionUrl(event.target.value)}
+                            />
+                          )}
+                          <input
+                            className="input"
+                            placeholder={`이미 생성된 Jira 티켓 키 (예: OPS-101 · 현재 ${run.published?.jiraKeys.length ?? 0}/${run.analysis?.actionItems.length ?? 0}건 기록됨)`}
+                            value={checkpointJiraKey}
+                            onChange={(event) => setCheckpointJiraKey(event.target.value)}
+                          />
+                          {checkpointJiraKey.trim().length > 0 && (
+                            <input
+                              className="input"
+                              placeholder="Jira 티켓 URL (선택 — 비우면 JIRA_BASE_URL 기준 자동 조합)"
+                              value={checkpointJiraUrl}
+                              onChange={(event) => setCheckpointJiraUrl(event.target.value)}
+                            />
+                          )}
+                          <div className="row">
+                            <button
+                              type="submit"
+                              className="btn primary"
+                              disabled={busy || (!checkpointNotionUrl.trim() && !checkpointJiraKey.trim())}
+                            >
+                              기록하고 나머지 이어서 발행
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={busy}
+                              onClick={() => setRecoveringRunId(null)}
+                            >
+                              취소
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {run.analysis && (
                 <div style={{ fontSize: 13 }}>

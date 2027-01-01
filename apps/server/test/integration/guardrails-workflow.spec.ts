@@ -219,7 +219,7 @@ describe("Integration: Part B Guardrails Loop, Developer RBAC & Prompt-Injection
     };
 
     const ctx = await createTestApp(
-      { OPSGATE_ALLOW_SELF_APPROVAL: "true", OPSGATE_AUTO_APPROVE_LOW_RISK: "true" },
+      { OPSGATE_ALLOW_SELF_APPROVAL: "true" },
       { llm: spyLlm },
     );
 

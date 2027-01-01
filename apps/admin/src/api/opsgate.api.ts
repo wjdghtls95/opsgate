@@ -6,6 +6,7 @@ import type {
   CreateResolutionInput,
   CreateUserInput,
   InitialSetupInput,
+  RecordPublishCheckpointInput,
   SupersedeGuardrailInput,
   ThreadMessageInput,
   UserRole,
@@ -91,6 +92,12 @@ export const opsgateApi = {
     apiJson<RunResponse>(`/api/runs/${runId}/approve`, {
       method: "POST",
       body: JSON.stringify({ decision, reason, expectedHash }),
+    }),
+
+  recordPublishCheckpoint: (runId: string, input: RecordPublishCheckpointInput) =>
+    apiJson<RunResponse>(`/api/runs/${runId}/publish-checkpoint`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 
   listOutbox: (projectId: string) => {

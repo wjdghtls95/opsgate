@@ -6,7 +6,7 @@ import request, { type Response as SupertestResponse } from "supertest";
 import { AppModule } from "../../src/app.module.js";
 import { configureOpsGateApp } from "../../src/bootstrap/configure-app.js";
 import { loadConfig } from "../../src/config/config.loader.js";
-import type { LlmProvider } from "../../src/integrations/integrations.types.js";
+import type { DocsAdapter, LlmProvider, TrackerAdapter } from "../../src/integrations/integrations.types.js";
 import { MockMessengerAdapter } from "../../src/integrations/mock/mock.adapters.js";
 import { FaultInjectableDocsAdapter, FaultInjectableTrackerAdapter } from "./fault-adapters.js";
 
@@ -81,7 +81,7 @@ export function collectRegisteredRoutes(app: INestApplication): RegisteredRoute[
 
 export async function createTestApp(
   envOverrides: Partial<NodeJS.ProcessEnv> = {},
-  customDeps: { llm?: LlmProvider } = {},
+  customDeps: { llm?: LlmProvider; docs?: DocsAdapter; tracker?: TrackerAdapter } = {},
 ): Promise<TestAppContext> {
   const bootstrapEmail = "owner@opsgate.local";
   const bootstrapPassword = "OwnerPass!2026Strong";
@@ -107,9 +107,9 @@ export async function createTestApp(
   const app = await NestFactory.create(
     AppModule.register({
       config,
-      docs: docsAdapter,
+      docs: customDeps.docs ?? docsAdapter,
       messenger: messengerAdapter,
-      tracker: trackerAdapter,
+      tracker: customDeps.tracker ?? trackerAdapter,
       llm: customDeps.llm,
       outboxBackoffMs: 0,
     }),

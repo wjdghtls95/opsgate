@@ -108,8 +108,8 @@ describe("Integration: Projects, Runs Workflow & Outbox", () => {
     const payloadHash = ingested.body.run.payloadHash as string;
     const docsCallsBefore = ctx.docsAdapter.callCount;
 
-    // Inject Jira failure right after Notion succeeds
-    ctx.trackerAdapter.throwOnceMessage = "Jira 503 temporary outage";
+    // Inject definite not-created Jira rate-limit failure right after Notion succeeds
+    ctx.trackerAdapter.throwOnceMessage = "Jira 429 temporary rate limit";
 
     await request(ctx.app.getHttpServer())
       .post(`/api/runs/${runId}/approve`)

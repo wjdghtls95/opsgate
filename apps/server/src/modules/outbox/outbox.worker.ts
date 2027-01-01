@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional, type OnModuleDestroy } from "@nestjs/common";
 import type { OutboxBatchSummary } from "@opsgate/shared";
 import { MESSENGER_ADAPTER_TOKEN, OUTBOX_BACKOFF_TOKEN } from "../../common/constants/di-tokens.js";
+import { isUncertainPublishError } from "../../common/utils/publish-error.util.js";
 import { ErrorLogsRepository } from "../../database/repositories/error-logs.repository.js";
 import { OutboxRepository } from "../../database/repositories/outbox.repository.js";
 import { RunsRepository } from "../../database/repositories/runs.repository.js";
@@ -99,12 +100,34 @@ export class OutboxWorker implements OnModuleDestroy {
           sent += 1;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          const updated = this.outbox.markFailure(job.id, message, this.backoffOverrideMs);
+          const uncertain = job.target === "publish" && isUncertainPublishError(err);
+
+          let publishRunId: string | null = null;
+          if (job.target === "publish") {
+            try {
+              publishRunId = (JSON.parse(job.payloadJson) as PublishOutboxPayload).runId ?? null;
+            } catch {
+              publishRunId = null;
+            }
+          }
+
+          if (uncertain && publishRunId) {
+            this.runs?.update(publishRunId, { status: "publish_uncertain" });
+          }
+
+          const updated = uncertain
+            ? this.outbox.markDeadLetter(job.id, message)
+            : this.outbox.markFailure(job.id, message, this.backoffOverrideMs);
 
           this.errorLogs.record({
             projectId: job.projectId,
-            errorCode: updated.status === "dlq" ? "OUTBOX_MOVED_TO_DLQ" : "OUTBOX_DELIVERY_FAILED",
-            httpStatus: 502,
+            runId: publishRunId,
+            errorCode: uncertain
+              ? "PUBLISH_OUTCOME_UNCERTAIN"
+              : updated.status === "dlq"
+                ? "OUTBOX_MOVED_TO_DLQ"
+                : "OUTBOX_DELIVERY_FAILED",
+            httpStatus: uncertain ? 504 : 502,
             layer: "worker:outbox",
             exceptionName: err instanceof Error ? err.name : "OutboxError",
             internalMessage: `Outbox ${job.id} (key=${job.idempotencyKey}, attempt=${updated.attempts}/${updated.maxAttempts}): ${message}`,

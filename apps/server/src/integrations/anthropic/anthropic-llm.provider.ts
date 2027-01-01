@@ -1,6 +1,7 @@
-import { fetchWithTimeout } from "../../common/utils/http.util.js";
+import { fetchWithTimeout, readErrorSnippet } from "../../common/utils/http.util.js";
 import { extractJsonObject } from "../../common/utils/json.util.js";
-import type { LlmProvider } from "../integrations.types.js";
+import { maskSensitiveData } from "../../common/utils/masking.util.js";
+import type { LlmCompletionResult, LlmProvider } from "../integrations.types.js";
 import type { AnthropicMessageRequest, AnthropicMessageResponse } from "./anthropic.types.js";
 
 const ANTHROPIC_MESSAGES_ENDPOINT = "https://api.anthropic.com/v1/messages";
@@ -18,6 +19,15 @@ export class AnthropicLlmProvider implements LlmProvider {
   ) {}
 
   async completeJson<T>(systemPrompt: string, userPrompt: string, fallback: () => T): Promise<T> {
+    const result = await this.completeJsonWithMeta(systemPrompt, userPrompt, fallback);
+    return result.data;
+  }
+
+  async completeJsonWithMeta<T>(
+    systemPrompt: string,
+    userPrompt: string,
+    fallback: () => T,
+  ): Promise<LlmCompletionResult<T>> {
     const requestBody: AnthropicMessageRequest = {
       model: this.model,
       max_tokens: 1600,
@@ -37,16 +47,41 @@ export class AnthropicLlmProvider implements LlmProvider {
       });
 
       if (!response.ok) {
-        return fallback();
+        const snippet = maskSensitiveData(await readErrorSnippet(response, 160));
+        return {
+          data: fallback(),
+          source: "fallback_on_error",
+          provider: this.name,
+          failureReason: `Anthropic API HTTP ${response.status}${snippet ? `: ${snippet}` : ""}`,
+        };
       }
 
       const data = (await response.json()) as AnthropicMessageResponse;
       const textBlock = data.content?.find((block) => block.type === "text");
       const parsed = extractJsonObject<T>(textBlock?.text ?? "");
 
-      return parsed ?? fallback();
-    } catch {
-      return fallback();
+      if (!parsed) {
+        return {
+          data: fallback(),
+          source: "fallback_on_error",
+          provider: this.name,
+          failureReason: "Anthropic API returned non-JSON or empty response",
+        };
+      }
+
+      return {
+        data: parsed,
+        source: "llm",
+        provider: this.name,
+      };
+    } catch (err) {
+      const message = maskSensitiveData(err instanceof Error ? err.message : String(err));
+      return {
+        data: fallback(),
+        source: "fallback_on_error",
+        provider: this.name,
+        failureReason: `Anthropic API request failed: ${message}`.slice(0, 240),
+      };
     }
   }
 }
@@ -57,5 +92,17 @@ export class RuleFallbackLlmProvider implements LlmProvider {
 
   async completeJson<T>(_systemPrompt: string, _userPrompt: string, fallback: () => T): Promise<T> {
     return fallback();
+  }
+
+  async completeJsonWithMeta<T>(
+    _systemPrompt: string,
+    _userPrompt: string,
+    fallback: () => T,
+  ): Promise<LlmCompletionResult<T>> {
+    return {
+      data: fallback(),
+      source: "rule_demo",
+      provider: this.name,
+    };
   }
 }
